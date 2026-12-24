@@ -1464,6 +1464,22 @@ def _inject_custom_css() -> None:
             border-color: rgba(52, 211, 153, 0.36) !important;
             background: linear-gradient(180deg, rgba(16, 185, 129, 0.14) 0%, #0b0b10 55%) !important;
         }
+        .sh-skill-cat-projects {
+            border-color: rgba(56, 189, 248, 0.42) !important;
+            background: linear-gradient(180deg, rgba(14, 165, 233, 0.14) 0%, #0b0b10 60%) !important;
+        }
+        .sh-skill-cat-num.is-projects {
+            background: #0284c7 !important;
+        }
+        .sh-skill-cat-count.is-projects {
+            background: rgba(14, 165, 233, 0.22) !important;
+            color: #7dd3fc !important;
+        }
+        .chip-project {
+            background: rgba(14, 165, 233, 0.16) !important;
+            border-color: rgba(56, 189, 248, 0.42) !important;
+            color: #bae6fd !important;
+        }
         .sh-skill-cat-title { color: #ffffff !important; }
         .sh-skill-cat-count {
             background: rgba(124, 58, 237, 0.22) !important;
@@ -1726,6 +1742,7 @@ def _build_markdown_report(resume_label: str, analysis: dict, role_scope: str) -
         "## Detected Skills",
         f"- **Technical:** {', '.join(profile['technical_skills']) or 'None'}",
         f"- **Soft:** {', '.join(profile['soft_skills']) or 'None'}",
+        f"- **Projects Extracted:** {'; '.join(profile.get('projects', [])) or 'None'}",
         "",
         "## Priority Missing Skills",
         f"- {', '.join(gap['missing_skills']) or 'No critical gaps detected'}",
@@ -2302,6 +2319,7 @@ def _render_resume_analyzer_page(engine: SmartHireRealtimeEngine) -> None:
         _flow_role = _sg_flow.get("target_role_label") or _clean_family_label(_sg_flow.get("cluster_label", ""))
         _n_tech = len(profile.get("technical_skills", []))
         _n_soft = len(profile.get("soft_skills", []))
+        _n_proj = len(profile.get("projects", []))
         _n_recs = len(analysis.get("recommendations", []))
         _ready_pct = _sg_flow.get("readiness_pct", 0.0)
         st.markdown(
@@ -2310,7 +2328,7 @@ def _render_resume_analyzer_page(engine: SmartHireRealtimeEngine) -> None:
                         background:#0f0f18;border:1px solid #2e2e48;border-radius:12px;
                         padding:0.7rem 0.95rem;margin:0.75rem 0 0.95rem 0;font-size:0.78rem;color:#e2e8f0;">
                 <span style="font-weight:700;color:#a78bfa;letter-spacing:0.05em;margin-right:0.2rem;">DATA FLOW</span>
-                <span style="background:#171726;border:1px solid #32324d;border-radius:999px;padding:0.2rem 0.65rem;">1. <b>{_n_tech}</b> tech &middot; <b>{_n_soft}</b> soft skills</span>
+                <span style="background:#171726;border:1px solid #32324d;border-radius:999px;padding:0.2rem 0.65rem;">1. <b>{_n_tech}</b> tech &middot; <b>{_n_soft}</b> soft &middot; <b>{_n_proj}</b> projects</span>
                 <span style="color:#64748b;">&rarr;</span>
                 <span style="background:#171726;border:1px solid #32324d;border-radius:999px;padding:0.2rem 0.65rem;">2. Track: <b>{html.escape(str(predicted_cat))}</b></span>
                 <span style="color:#64748b;">&rarr;</span>
@@ -2366,6 +2384,27 @@ def _render_resume_analyzer_page(engine: SmartHireRealtimeEngine) -> None:
                 """,
                 unsafe_allow_html=True,
             )
+
+        # Category 3: Projects Extracted
+        projects_list = profile.get("projects", [])
+        chips_projects = "".join(
+            f"<span class='skill-chip chip-project'>📁 {html.escape(str(p))}</span>" for p in projects_list
+        ) or "<span style='font-size:0.8rem;color:#94a3b8;'>No dedicated projects section detected in this resume.</span>"
+        st.markdown(
+            f"""
+            <div class="sh-skill-cat-card sh-skill-cat-projects" style="margin-top:0.75rem;">
+                <div class="sh-skill-cat-head">
+                    <div class="sh-skill-cat-title">
+                        <span class="sh-skill-cat-num is-projects">3</span>
+                        <span>Projects Extracted</span>
+                    </div>
+                    <span class="sh-skill-cat-count is-projects">{len(projects_list)}</span>
+                </div>
+                <div class="chip-wrap" style="margin:0;">{chips_projects}</div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
 
         _render_candidate_details_card(profile)
 

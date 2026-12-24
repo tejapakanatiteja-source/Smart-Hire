@@ -987,10 +987,120 @@ def extract_candidate_details(text: str) -> Dict[str, str]:  # Extract essential
     }
 
 
+_PROJECTS_HEADER_RE = re.compile(
+    rf"(?im)^\s*{_OPT_LEAD}(?:(?:academic|key|personal|major|mini|capstone|notable|selected|professional|live|industry|freelance)\s+)*"
+    r"projects?(?:\s+(?:work|experience|summary|details|highlights))?\b[:\-]?\s*$",
+)
+_PROJECTS_STOP_HEADER_RE = re.compile(
+    rf"(?im)^\s*{_OPT_LEAD}(?:"
+    r"(?:career\s+)?(?:objective|summary|professional\s+summary|executive\s+summary|profile|about\s+me)"
+    r"|education(?:al)?(?:\s+qualifications?)?|academic\s+(?:background|qualifications?|profile)|academics|qualifications?"
+    r"|(?:work|professional|relevant|teaching|research|industry|internship)\s+experience|experience|work\s+history|career\s+history|employment(?:\s+history)?|internships?"
+    r"|certifications?|licenses?|achievements?|awards?|publications?|references?|languages?|declaration|hobbies|interests|strengths|activities"
+    r"|(?:technical\s+skills|core\s+competencies|areas\s+of\s+expertise|key\s+skills|core\s+skills|skills(?:\s*&\s*tools)?|technologies|tech\s+stack|technical\s+proficiencies|soft\s+skills)"
+    r")\b[:\-]?\s*$",
+)
+_PROJECT_LABELED_RE = re.compile(
+    r"^\s*(?:project\s*(?:#?\d{1,2}|[ivx]{1,4})?)\s*[:\-–—]\s*(.+)$",
+    re.IGNORECASE,
+)
+_ACTION_VERB_START_RE = re.compile(
+    r"^(?:built|developed|designed|created|implemented|engineered|verified|validated|performed|tested|"
+    r"analyzed|applied|identified|logged|used|worked|prepared|automated|deployed|integrated|led|managed|"
+    r"achieved|reduced|improved|optimized|maintained|collaborated|supported|executed|conducted)\b",
+    re.IGNORECASE,
+)
+_BULLET_LINE_RE = re.compile(r"^\s*[•▪▸►◆◇●○\-\*\u2022\u25aa\u25b8\u25ba]\s+")
+
+
+def extract_projects(text: str) -> List[str]:
+    """Extract concise, deduplicated project titles from any resume/CV format."""
+    if not text:
+        return []
+    raw_lines = [_normalize_extracted_text(ln).rstrip() for ln in text.splitlines()]
+    projects: List[str] = []
+    seen: Set[str] = set()
+
+    def _clean_project_title(raw_title: str) -> str:
+        title = re.sub(r"\s+", " ", raw_title).strip(" \t•▪▸►-*")
+        # Strip trailing long action-verb description after em/en dash or spaced hyphen
+        parts = re.split(r"\s+[—–-]\s+", title, maxsplit=1)
+        if len(parts) == 2 and parts[0].strip() and _ACTION_VERB_START_RE.search(parts[1].strip()):
+            title = parts[0].strip()
+        # Strip trailing period and avoid huge sentence dumps
+        title = title.rstrip(".")
+        if len(title) > 110:
+            title = title[:107].rstrip() + "..."
+        return title
+
+    def _add_project(raw_title: str) -> None:
+        cleaned = _clean_project_title(raw_title)
+        if not cleaned or len(cleaned) < 3 or len(cleaned.split()) < 1:
+            return
+        low = cleaned.lower()
+        if low in seen or low in {"none", "n/a", "nil", "declaration"}:
+            return
+        if _ACTION_VERB_START_RE.match(cleaned) and "|" not in cleaned and ":" not in cleaned:
+            return
+        projects.append(cleaned)
+        seen.add(low)
+
+    in_projects = False
+    for raw_ln in raw_lines:
+        line = raw_ln.strip()
+        if not line:
+            continue
+        if _PROJECTS_HEADER_RE.match(line):
+            in_projects = True
+            continue
+        if in_projects and _PROJECTS_STOP_HEADER_RE.match(line):
+            in_projects = False
+            continue
+        if not in_projects:
+            continue
+
+        # Rule A: Explicit "Project 1: ..." / "Project 2: ..."
+        labeled = _PROJECT_LABELED_RE.match(line)
+        if labeled:
+            _add_project(labeled.group(1))
+            continue
+
+        # Skip bullet description lines unless they explicitly carry a "Title — Built ..." pattern
+        is_bullet = bool(_BULLET_LINE_RE.match(raw_ln))
+        if is_bullet:
+            body = _BULLET_LINE_RE.sub("", raw_ln).strip()
+            dash_parts = re.split(r"\s+[—–-]\s+", body, maxsplit=1)
+            if len(dash_parts) == 2 and _ACTION_VERB_START_RE.search(dash_parts[1].strip()) and 3 <= len(dash_parts[0].strip()) <= 75:
+                _add_project(dash_parts[0])
+            continue
+
+        # Rule B/C: Standalone non-bullet heading line inside Projects section
+        has_inline_desc = bool(re.search(r"\s+[—–-]\s+", line)) and bool(
+            _ACTION_VERB_START_RE.search(re.split(r"\s+[—–-]\s+", line, maxsplit=1)[1].strip())
+        )
+        if (not line.endswith(".") or has_inline_desc) and line[0].isupper() and 4 <= len(line) <= 220:
+            # Skip obvious tech-stack or metadata continuation lines
+            if re.match(r"^(?:tech\s*stack|technologies|tools|role|duration|environment|client|team\s+size)\s*:", line, re.IGNORECASE):
+                continue
+            # Require either an inline description, separator (| / — / – / :), or concise title length (<= 10 words)
+            if has_inline_desc or any(sep in line for sep in ("|", "—", "–", ":")) or len(line.split()) <= 10:
+                _add_project(line)
+
+    # Fallback: scan entire resume for explicit "Project 1: ..." lines even if no PROJECTS header exists
+    if not projects:
+        for raw_ln in raw_lines:
+            labeled = _PROJECT_LABELED_RE.match(raw_ln.strip())
+            if labeled:
+                _add_project(labeled.group(1))
+
+    return projects[:12]
+
+
 def parse_resume_profile(text: str) -> Dict[str, Any]:  # Define structured resume profile aggregator.
-    """Extract structured resume profile (candidate identity, skills, experience, education, stats)."""
+    """Extract structured resume profile (candidate identity, skills, projects, experience, education, stats)."""
     details = extract_candidate_details(text)  # Extract candidate name, mobile number, and email.
     tech_skills, soft_skills = extract_skills(text)  # Extract technical and soft skill lists.
+    projects = extract_projects(text)  # Extract structured project titles.
     years_exp = extract_years_of_experience(text)  # Estimate total years of experience.
     edu_level, edu_label = extract_education_level(text)  # Detect highest ordinal education level and label.
     word_count = len(re.findall(r"\b\w+\b", text or ""))  # Count alphanumeric words in raw text.
@@ -1000,6 +1110,7 @@ def parse_resume_profile(text: str) -> Dict[str, Any]:  # Define structured resu
         "email": details["email"],  # Extracted email address (empty if absent).
         "technical_skills": tech_skills,  # List of detected technical/domain skills.
         "soft_skills": soft_skills,  # List of detected soft skills.
+        "projects": projects,  # List of extracted project titles.
         "all_skills": tech_skills + [s for s in soft_skills if s not in tech_skills],  # Deduplicated combined skill list.
         "years_experience": years_exp,  # Estimated years of experience.
         "education_level": edu_level,  # Ordinal education level (0-4).
