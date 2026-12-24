@@ -16,7 +16,7 @@ from src.features.match_features import normalize_skill_list, parse_semicolon_sk
 _AMBIGUOUS_SHORT_TECH = {
     "c", "r", "go", "excel", "spring", "swift", "ray", "lin", "lean", "less", "regression",
 }
-_ALIAS_ONLY_TECH = {"natural language processing", "google cloud"}  # Aliased phrases mapped directly to canonical tokens (e.g. NLP, GCP).
+_ALIAS_ONLY_TECH = {"natural language processing", "google cloud", "capl"}  # Aliased phrases mapped directly to canonical tokens.
 _TECH_CANONICAL_MAP: Dict[str, str] = {s.lower(): s for s in TECHNICAL_SKILLS}  # Map lowercase technical skill names to canonical casing.
 _SOFT_CANONICAL_MAP: Dict[str, str] = {s.lower(): s for s in SOFT_SKILLS}  # Map lowercase soft skill names to canonical casing.
 
@@ -41,7 +41,10 @@ _SKILL_ALIASES: Dict[str, re.Pattern] = {  # Dictionary mapping canonical skill 
     "Problem Solving": re.compile(r"problem[\s\-]+solving", re.IGNORECASE),  # Match spaced or hyphenated 'problem solving'.
     "Cross-Functional Collaboration": re.compile(r"\bcross[\s\-]+functional\s+(?:collaboration|teams?)\b", re.IGNORECASE),
     "Team Management": re.compile(r"\bteam\s+management\b", re.IGNORECASE),
-    "Communication": re.compile(r"\bcommunication(?:\s+skills?)?\b", re.IGNORECASE),
+    "Communication": re.compile(
+        r"\bcommunication\s+skills?\b|\b(?:strong|excellent|good|effective|verbal|written|interpersonal|client|stakeholder)\s+communication\b",
+        re.IGNORECASE,
+    ),
     "Leadership": re.compile(r"\b(?:team\s+)?leadership\b", re.IGNORECASE),
     "Collaboration": re.compile(r"\b(?:team\s+)?collaboration\b", re.IGNORECASE),
     "Active Listening": re.compile(r"\bactive\s+listening\b", re.IGNORECASE),
@@ -111,6 +114,12 @@ _SKILL_ALIASES: Dict[str, re.Pattern] = {  # Dictionary mapping canonical skill 
     "Selenium": re.compile(r"\bselenium(?:\s+webdriver)?\b", re.IGNORECASE),
     "RestAssured": re.compile(r"\brest\s*assured\b", re.IGNORECASE),
     "CAN Protocol": re.compile(r"\bcan\s+(?:protocol|bus|fd)\b", re.IGNORECASE),
+    "CAPL Scripting": re.compile(r"\bcapl(?:\s+scripting)?\b", re.IGNORECASE),
+    "Android Auto": re.compile(r"\bandroid\s+auto\b", re.IGNORECASE),
+    "Apple CarPlay": re.compile(r"\bapple\s+carplay\b|\bcarplay\b", re.IGNORECASE),
+    "Requirements Analysis": re.compile(r"\brequirements?\s+analysis\b", re.IGNORECASE),
+    "Equivalence Partitioning": re.compile(r"\bequivalence\s+partitioning\b", re.IGNORECASE),
+    "Root Cause Analysis": re.compile(r"\broot\s+cause\s+analysis\b|\brca\b", re.IGNORECASE),
     "Shell Scripting": re.compile(r"\bshell\s+script(?:ing|s)?\b", re.IGNORECASE),  # Match 'shell script', 'scripts', or 'scripting'.
     "AWS": re.compile(r"\b(?:aws|amazon\s+web\s+services)\b", re.IGNORECASE),  # Match 'AWS' or 'Amazon Web Services'.
     "AWS Lambda": re.compile(r"\baws\s+lambda\b|\baws\s*\([^)]*\blambda\b[^)]*\)", re.IGNORECASE),
@@ -188,9 +197,35 @@ _CONTEXT_LEAN_RE = re.compile(  # Require methodology context so English 'lean t
     r"(?:\bLean\s+(?:Six\s+Sigma|Manufacturing|Methodology|Management|Startup|Principles|Operations)\b|\bSix\s+Sigma\s*[,/&]\s*Lean\b)",
     re.IGNORECASE,
 )
-_CONTEXT_REGRESSION_RE = re.compile(  # Match ML 'Regression' only when NOT 'Regression Testing' or '<Algo> Regression'.
+_TECH_COMM_NOISE_RE = re.compile(
+    r"\bcommunication\s+(?:protocols?|bus|channels?|networks?|interfaces?|issues?|errors?|failures?|modules?|links?|drivers?|hardware|layer|stack|port|lines?|cables?|and\s+hardware)\b",
+    re.IGNORECASE,
+)
+_TESTING_LIST_KEYWORD_MAP = {
+    "smoke": "Smoke Testing",
+    "sanity": "Sanity Testing",
+    "functional": "Functional Testing",
+    "exploratory": "Exploratory Testing",
+    "regression": "Regression Testing",
+    "retesting": "Retesting",
+    "stress": "Stress Testing",
+    "thermal": "Thermal Testing",
+    "manual": "Manual Testing",
+    "integration": "Integration Testing",
+    "system": "System Testing",
+    "performance": "Performance Testing",
+    "automation": "Automation Testing",
+    "automated": "Automation Testing",
+    "load": "Load Testing",
+    "security": "Security Testing",
+}
+_TESTING_LIST_RE = re.compile(
+    r"\b((?:(?:smoke|sanity|functional|exploratory|regression|retesting|stress|thermal|manual|integration|system|performance|automation|automated|load|security|kpi|black[\s\-]?box)(?:\s*,\s*(?:and\s+)?|\s+and\s+|\s*/\s*|\s+)){2,})test(?:ing|s|ed|ing\s+methodologies)?\b",
+    re.IGNORECASE,
+)
+_CONTEXT_REGRESSION_RE = re.compile(  # Match ML 'Regression' only when NOT 'Regression Testing', list-form testing, or '<Algo> Regression'.
     r"(?<!logistic\s)(?<!linear\s)(?<!ridge\s)(?<!lasso\s)(?<!polynomial\s)(?<!multivariate\s)(?<!poisson\s)(?<!cox\s)(?<!quantile\s)"
-    r"\bregression\b(?!\s+(?:test(?:s|ing|ed)?|suite|bugs?|defects?|analysis\s+test))",
+    r"\bregression\b(?!\s*(?:test(?:s|ing|ed)?|suite|bugs?|defects?|analysis\s+test|,\s*retesting|,\s*smoke|,\s*sanity))",
     re.IGNORECASE,
 )
 
@@ -487,7 +522,10 @@ _SKILLS_HEADER_RE = re.compile(  # Compile regex detecting the start of a Skills
     r")\b[:\-]?",
 )
 _CATEGORY_LABEL_RE = re.compile(  # Compile regex stripping subcategory prefixes inside Skills lines.
-    r"^(?:languages?|programming(?:\s+languages?)?|frameworks?(?:\s*&\s*apis?)?|libraries|tools?(?:\s*&\s*platforms?)?|"
+    r"^(?:languages?|programming(?:\s+languages?)?|frameworks?(?:\s*&\s*apis?)?|libraries|"
+    r"(?:testing|bug\s+tracking|flashing|automation|build|dev|design|bi|analysis|validation)\s+tools?|"
+    r"tools?(?:\s*&\s*platforms?)?|log\s+analysis|communication\s+protocols?|protocols?|"
+    r"configuration\s+management|diagnostics?|hil\s+bench|standards?|certifications?|"
     r"technologies|tech\s+stack|cloud(?:\s*(?:&|and)\s*devops)?|devops|databases?|data(?:\s*(?:&|and)\s*messaging)?|"
     r"testing|architecture(?:\s*(?:&|and)\s*testing)?|platforms?|monitoring|observability|analytics|other|skills?)\s*:\s*",
     re.IGNORECASE,
@@ -585,6 +623,8 @@ def extract_canonical_tech_skills(text: str) -> List[str]:  # Extract canonical 
     scrubbed = _scrub_for_tech_matching(text)
     # Remove "Apache " prefix before ecosystem tools (Airflow, Kafka, Spark, etc.) so standalone Apache isn't falsely emitted
     scrubbed_no_apache_prefix = _APACHE_ECOSYSTEM_RE.sub("", scrubbed)
+    # Remove line-wrapped "Android Auto" before matching bare "Android"
+    scrubbed_no_apache_prefix = re.sub(r"\bandroid\s+auto\b", " ", scrubbed_no_apache_prefix, flags=re.IGNORECASE)
 
     found_tech: List[str] = []
     seen_tech: Set[str] = set()
@@ -599,6 +639,16 @@ def extract_canonical_tech_skills(text: str) -> List[str]:  # Extract canonical 
             found_tech.append(skill)
             seen_tech.add(skill.lower())
 
+    # Capture list-form testing methodologies (e.g. "Smoke, Sanity, Functional, Regression, Retesting, Stress, and Thermal testing")
+    scrubbed_for_regression = scrubbed
+    for list_match in _TESTING_LIST_RE.finditer(scrubbed):
+        phrase = list_match.group(1)
+        scrubbed_for_regression = scrubbed_for_regression.replace(list_match.group(0), " ")
+        for kw, canonical_label in _TESTING_LIST_KEYWORD_MAP.items():
+            if re.search(rf"\b{re.escape(kw)}\b", phrase, re.IGNORECASE) and canonical_label.lower() not in seen_tech:
+                found_tech.append(canonical_label)
+                seen_tech.add(canonical_label.lower())
+
     # Context-guarded extraction for short/ambiguous tokens
     context_checks: List[Tuple[str, re.Pattern]] = [
         ("C", _CONTEXT_C_RE),
@@ -610,12 +660,14 @@ def extract_canonical_tech_skills(text: str) -> List[str]:  # Extract canonical 
         ("LIN", _CONTEXT_LIN_RE),
         ("LESS", _CONTEXT_LESS_RE),
         ("Lean", _CONTEXT_LEAN_RE),
-        ("Regression", _CONTEXT_REGRESSION_RE),
     ]
     for label, pat in context_checks:
         if label.lower() not in seen_tech and pat.search(scrubbed):
             found_tech.append(label)
             seen_tech.add(label.lower())
+    if "regression" not in seen_tech and _CONTEXT_REGRESSION_RE.search(scrubbed_for_regression):
+        found_tech.append("Regression")
+        seen_tech.add("regression")
 
     return found_tech
 
@@ -633,14 +685,15 @@ def extract_skills(text: str) -> Tuple[List[str], List[str]]:  # Define main tec
 
     found_soft: List[str] = []  # Initialize ordered list of extracted soft skills.
     seen_soft: Set[str] = set()  # Track lowercase soft skills to prevent duplicates.
-    for match in _SOFT_COMBINED_RE.findall(scrubbed):  # Scan scrubbed text for canonical soft skills.
+    scrubbed_soft = _TECH_COMM_NOISE_RE.sub(" ", scrubbed)  # Exclude 'Communication Protocols/issues/hardware' from soft skills.
+    for match in _SOFT_COMBINED_RE.findall(scrubbed_soft):  # Scan scrubbed text for canonical soft skills.
         canonical = _SOFT_CANONICAL_MAP.get(match.lower())  # Resolve matched string to canonical casing.
         if canonical and canonical.lower() not in seen_soft:  # Record canonical soft skill if unseen.
             found_soft.append(canonical)  # Append canonical soft skill.
             seen_soft.add(canonical.lower())  # Mark soft skill as seen.
 
     for skill, pattern in _SKILL_ALIASES.items():  # Check alias patterns for soft skills.
-        if skill in SOFT_SKILLS and skill.lower() not in seen_soft and pattern.search(scrubbed):  # Match unseen soft skill aliases.
+        if skill in SOFT_SKILLS and skill.lower() not in seen_soft and pattern.search(scrubbed_soft):  # Match unseen soft skill aliases.
             found_soft.append(skill)  # Append canonical soft skill name.
             seen_soft.add(skill.lower())  # Mark soft skill as seen.
 

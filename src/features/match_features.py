@@ -110,6 +110,21 @@ _SKILL_ALIAS_MAP: Dict[str, str] = {  # Map common phrasing/abbreviation variant
     "communication skills": "Communication",
     "supply chain management": "Supply Chain",
     "seo optimization": "SEO",
+    "capl": "CAPL Scripting",
+    "capl scripting": "CAPL Scripting",
+    "uds services": "UDS",
+    "can fd": "CAN-FD",
+    "can tp": "CAN-TP",
+    "can": "CAN Protocol",
+    "vt system": "Vector VT System",
+    "vector vt system": "Vector VT System",
+    "rca": "Root Cause Analysis",
+    "dtc validation": "DTC",
+    "did validation": "DID",
+    "rid validation": "RID",
+    "smoke": "Smoke Testing",
+    "sanity": "Sanity Testing",
+    "exploratory": "Exploratory Testing",
 }
 
 _LEADING_QUAL_RE = re.compile(

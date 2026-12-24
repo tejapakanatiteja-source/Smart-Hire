@@ -2522,14 +2522,64 @@ def _render_skill_gap_page(engine: SmartHireRealtimeEngine) -> None:
 
     skill_gap = analysis["skill_gap"]
     intern_readiness = analysis["intern_readiness"]
-    clean_family = _clean_family_label(skill_gap["cluster_label"])
+    recs = analysis.get("recommendations", [])
+    best_fit_role = skill_gap.get("target_role_label") or _clean_family_label(skill_gap["cluster_label"])
     resume_text = st.session_state.get("active_resume_text", "")
     flt = _get_active_filters()
 
-    cov_pct = float(skill_gap["readiness_pct"])
-    req_cnt = len(skill_gap.get("benchmark_skills", []))
-    matched_cnt = len(skill_gap.get("matched_skills", []))
-    missing_cnt = len(skill_gap.get("missing_skills", []))
+    # Let users switch Skill Gap Analysis between Auto (best-fit from matched jobs), a recommended job, or a custom role
+    with st.container(border=True):
+        sg_c1, sg_c2 = st.columns([1.0, 1.35], gap="large")
+        sg_mode = sg_c1.selectbox(
+            "Target Role Mode",
+            ["Auto (Best-Fit from Resume)", "By Recommended Job", "Search Custom Role"],
+            key="sg_role_mode",
+        )
+        active_gap = skill_gap
+        display_role = best_fit_role
+        if sg_mode == "Auto (Best-Fit from Resume)":
+            sg_c2.caption("Anchored to your top matching job postings — switch modes to compare against any other role.")
+            sg_c2.markdown(f"**Best-Fit Role:** `{best_fit_role}`")
+        elif sg_mode == "By Recommended Job" and recs:
+            sg_jidx = sg_c2.selectbox(
+                "Choose a Recommended Role",
+                options=list(range(len(recs))),
+                format_func=lambda i: f"{recs[i]['Title']} — {recs[i]['Company']} ({recs[i]['fit_score_pct']}% Fit)",
+                key="sg_job_select",
+            )
+            sel_job = recs[sg_jidx]
+            display_role = str(sel_job["Title"])
+            active_gap = {
+                "cluster_label": display_role,
+                "target_role_label": display_role,
+                "benchmark_skills": list(sel_job.get("job_skills", [])),
+                "matched_skills": list(sel_job.get("matched_skills", [])),
+                "missing_skills": list(sel_job.get("missing_skills", [])),
+                "readiness_pct": float(sel_job.get("skill_coverage_pct", 0.0)),
+                "recommendations": [
+                    f"Focus on closing {', '.join(sel_job.get('missing_skills', [])[:5])} to strengthen your match for {display_role}."
+                ] if sel_job.get("missing_skills") else [f"Strong match! You already cover all listed skills for {display_role}."],
+            }
+        elif sg_mode == "Search Custom Role":
+            st.session_state.setdefault("sg_custom_role_kw", "Embedded Test Engineer")
+            custom_role = sg_c2.text_input(
+                "Enter Target Role Keyword",
+                placeholder="e.g., Embedded Test Engineer, QA Engineer, Data Analyst",
+                key="sg_custom_role_kw",
+            ).strip()
+            if custom_role:
+                custom_res = engine.analyze_custom_role(resume_text=resume_text, role_query=custom_role)
+                if custom_res["matched_jobs_count"] > 0:
+                    display_role = _format_role_title(custom_role)
+                    active_gap = custom_res["skill_gap"]
+                    sg_c2.caption(f"Compared against **{custom_res['matched_jobs_count']}** matching job postings.")
+                else:
+                    sg_c2.warning(f"No matching jobs found for '{custom_role}'. Showing your best-fit role instead.")
+
+    cov_pct = float(active_gap["readiness_pct"])
+    req_cnt = len(active_gap.get("benchmark_skills", []))
+    matched_cnt = len(active_gap.get("matched_skills", []))
+    missing_cnt = len(active_gap.get("missing_skills", []))
 
     st.markdown(
         f"""
@@ -2537,7 +2587,7 @@ def _render_skill_gap_page(engine: SmartHireRealtimeEngine) -> None:
             <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:0.6rem;">
                 <div>
                     <div style="font-size:0.7rem;font-weight:700;letter-spacing:0.08em;color:#a78bfa;">SKILL COVERAGE</div>
-                    <div style="font-size:1.3rem;font-weight:800;color:#ffffff;">{html.escape(clean_family)}</div>
+                    <div style="font-size:1.3rem;font-weight:800;color:#ffffff;">{html.escape(display_role)}</div>
                 </div>
                 <span class="roadmap-badge">● REAL JOB SKILLS</span>
             </div>
@@ -2561,16 +2611,16 @@ def _render_skill_gap_page(engine: SmartHireRealtimeEngine) -> None:
     with col_m:
         with st.container(border=True):
             st.markdown(f"#### 🟢 Matched Skills ({matched_cnt})")
-            _render_skill_chips(skill_gap["matched_skills"], variant="matched", empty_text="None detected yet.")
+            _render_skill_chips(active_gap["matched_skills"], variant="matched", empty_text="None detected yet.")
     with col_miss:
         with st.container(border=True):
             st.markdown(f"#### 🟡 Missing Skills ({missing_cnt})")
-            _render_skill_chips(skill_gap["missing_skills"], variant="missing", empty_text="No major gaps detected!")
+            _render_skill_chips(active_gap["missing_skills"], variant="missing", empty_text="No major gaps detected!")
 
     with st.container(border=True):
         st.markdown("#### ⚡ What-If Skill Booster")
         st.caption("Select skills you plan to learn or add to your CV to preview how your readiness and fit scores improve.")
-        suggested_missing = skill_gap.get("missing_skills", [])
+        suggested_missing = active_gap.get("missing_skills", [])
         extra_suggestions = ["Docker", "AWS", "Power BI", "Flask", "FastAPI", "React", "Git", "SQL", "Tableau"]
         candidate_options = list(dict.fromkeys(suggested_missing + extra_suggestions))
 
@@ -2600,7 +2650,7 @@ def _render_skill_gap_page(engine: SmartHireRealtimeEngine) -> None:
             s4.metric("Projected Avg Match", f"{deltas['avg_match_pct_after']}%", f"{deltas['avg_match_delta']:+.1f}%")
 
     st.markdown("#### Actionable Recommendations")
-    for rec in skill_gap["recommendations"]:
+    for rec in active_gap.get("recommendations", []):
         st.write(f"- {rec}")
 
     st.divider()
@@ -2632,7 +2682,7 @@ def _render_learning_roadmap_page(engine: SmartHireRealtimeEngine) -> None:
     profile = analysis["profile"]
     skill_gap = analysis["skill_gap"]
     recs = analysis["recommendations"]
-    clean_family = _clean_family_label(skill_gap["cluster_label"])
+    clean_family = skill_gap.get("target_role_label") or _clean_family_label(skill_gap["cluster_label"])
     flt = _get_active_filters()
     resume_text = st.session_state.get("active_resume_text", "")
 

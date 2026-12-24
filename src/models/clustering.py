@@ -205,6 +205,59 @@ def _normalize_skill_counts(skill_lists: Sequence[Sequence[str]]) -> List[Tuple[
     return ranked
 
 
+def infer_best_fit_role_label(
+    top_matched_jobs: Optional[pd.DataFrame],
+    fallback_cluster_label: str = "",
+) -> str:
+    """Derive an accurate target role label from the candidate's actual top matched jobs.
+
+    Prevents catch-all clusters (e.g. C11 labeled 'Project Manager') from mislabeling
+    Embedded Testers, QA Engineers, Data Scientists, or Backend Developers.
+    """
+    if top_matched_jobs is not None and not top_matched_jobs.empty and "Title" in top_matched_jobs.columns:
+        titles_text = " | ".join(top_matched_jobs["Title"].astype(str).head(10).tolist()).lower()
+        role_rules: List[Tuple[str, str, int]] = [
+            ("Embedded & QA Systems Testing", r"\b(embedded|autosar|canoe|v&\s*v|hil)\b", 2),
+            ("QA & Software Testing", r"\b(qa|quality assurance|test engineer|testing engineer|tester|selenium|manual testing|automation test|system test)\b", 3),
+            ("Data Science & ML Engineering", r"\b(data scientist|machine learning|ml engineer|deep learning|nlp|ai engineer|prompt engineer)\b", 2),
+            ("Data Analytics & BI", r"\b(data analyst|business analyst|bi analyst|power bi|tableau|analytics)\b", 2),
+            ("Data Engineering", r"\b(data engineer|etl|big data|spark|pyspark|snowflake|databricks)\b", 2),
+            ("DevOps & Cloud Engineering", r"\b(devops|sre|site reliability|cloud engineer|kubernetes|terraform)\b", 2),
+            ("Frontend Web Development", r"\b(frontend|front[\s\-]end|react|angular|vue|ui developer)\b", 2),
+            ("Backend / Full-Stack Development", r"\b(java developer|python developer|backend|back[\s\-]end|full[\s\-]?stack|software developer|software engineer)\b", 2),
+            ("Mobile App Development", r"\b(android developer|ios developer|flutter|react native|mobile developer)\b", 2),
+            ("Cybersecurity & Network Engineering", r"\b(security|cyber|soc analyst|penetration|network engineer|network admin)\b", 2),
+            ("HR & Talent Acquisition", r"\b(recruiter|hr |human resource|talent acquisition|payroll)\b", 2),
+            ("Finance & Accounting", r"\b(accountant|accounting|finance|auditor|tax|gst|tally)\b", 2),
+            ("Digital Marketing & Content", r"\b(seo|sem|digital marketing|content writer|social media)\b", 2),
+            ("Sales & Business Development", r"\b(sales|business development|bde|bdm|account manager)\b", 2),
+            ("UI/UX & Graphic Design", r"\b(ui/ux|ux designer|ui designer|graphic designer|figma|photoshop)\b", 2),
+            ("Project & Delivery Management", r"\b(project manager|scrum master|program manager|pmo|delivery manager)\b", 2),
+        ]
+        scores: List[Tuple[int, str]] = []
+        for label, pat, min_hits in role_rules:
+            hits = len(re.findall(pat, titles_text))
+            if hits >= min_hits:
+                scores.append((hits, label))
+        if scores:
+            # Prefer specialized Embedded & QA Testing if both Embedded and QA match strongly
+            labels_matched = {lbl for _, lbl in scores}
+            if "Embedded & QA Systems Testing" in labels_matched and "QA & Software Testing" in labels_matched:
+                return "Embedded & QA Systems Testing"
+            scores.sort(key=lambda x: -x[0])
+            return scores[0][1]
+
+        # Fall back to the top matched job title cleanly if no rule fired
+        top_title = str(top_matched_jobs.iloc[0]["Title"]).strip()
+        if top_title:
+            return top_title
+
+    cleaned = str(fallback_cluster_label or "").strip()
+    if ": " in cleaned and cleaned.split(": ", 1)[0].startswith("C"):
+        return cleaned.split(": ", 1)[1].strip()
+    return cleaned or "General Career Track"
+
+
 def generate_skill_gap_report(  # Define function generating candidate skill-gap analysis
     resume_skills: Sequence[str],  # Skills extracted from the candidate's resume
     target_cluster_profile: Dict[str, Any],  # Profile dict of the assigned target job cluster
@@ -225,25 +278,36 @@ def generate_skill_gap_report(  # Define function generating candidate skill-gap
     ranked_required = _normalize_skill_counts(req_lists)  # Rank required skills case-insensitively
     ranked_missing = _normalize_skill_counts(miss_lists)  # Rank missing skills case-insensitively
 
+    target_role_label = infer_best_fit_role_label(
+        top_matched_jobs=top_matched_jobs,
+        fallback_cluster_label=target_cluster_profile.get("label", ""),
+    )
+    # When we have strong matched-job data, anchor benchmark primarily to those real roles
+    # so unrelated catch-all cluster skills (e.g. 'Project Management') don't pollute QA/Embedded gaps.
+    use_job_first = prefer_job_benchmark or (
+        top_matched_jobs is not None and len(top_matched_jobs) >= 3 and len(ranked_required) >= 6
+    )
+
     # Combine job-demanded skills + cluster benchmark skills
     benchmark_skills: List[str] = []  # Build deduplicated ordered benchmark skill list
     seen = set()  # Track lowercase skill names already added
-    job_cap = 15 if prefer_job_benchmark else 12  # Allow full 15 job-derived benchmark skills for custom targets
+    job_cap = 15 if use_job_first else 12  # Allow full 15 job-derived benchmark skills when matched jobs are strong
     for sk, _ in ranked_required[:job_cap]:  # Include highest-demand skills from matched jobs
         if sk.lower() not in seen:  # Skip case-insensitive duplicates
             benchmark_skills.append(sk)  # Append job-demanded benchmark skill
             seen.add(sk.lower())  # Record lowercase skill as seen
-    for sk in cluster_top_skills:  # Fill remaining slots with cluster benchmark skills
-        if sk.lower() not in seen:  # Skip case-insensitive duplicates
-            benchmark_skills.append(sk)  # Append cluster benchmark skill
-            seen.add(sk.lower())  # Record lowercase skill as seen
+    if len(benchmark_skills) < 15:
+        for sk in cluster_top_skills:  # Fill remaining slots with cluster benchmark skills
+            if sk.lower() not in seen:  # Skip case-insensitive duplicates
+                benchmark_skills.append(sk)  # Append cluster benchmark skill
+                seen.add(sk.lower())  # Record lowercase skill as seen
 
     matched, missing, coverage, _ = compute_skill_overlap(resume_skills, benchmark_skills[:15])  # Compare resume skills to top 15 benchmark skills
 
     missing_lower = {s.lower() for s in missing}  # Track missing benchmark skills case-insensitively
     priority_missing: List[str] = []  # Build ordered priority list aligned with benchmark skills
     for sk, _ in ranked_missing[:8]:  # First take top missing skills demanded in matched jobs
-        if sk.lower() in missing_lower or not prefer_job_benchmark:  # Keep job-gap skills aligned with benchmark when requested
+        if sk.lower() in missing_lower or not use_job_first:  # Keep job-gap skills aligned with benchmark when job-first
             if sk.lower() not in {p.lower() for p in priority_missing}:  # Avoid duplicates
                 priority_missing.append(sk)  # Add high-demand missing skill
     for sk in missing:  # Append remaining missing benchmark skills in benchmark order
@@ -257,7 +321,7 @@ def generate_skill_gap_report(  # Define function generating candidate skill-gap
         )  # End of append call
     if coverage < 0.40:  # Tailor guidance for low benchmark overlap (<40%)
         recommendations.append(  # Append low-coverage advice
-            "Your current skill overlap with the target role cluster is below 40%. Tailor your CV summary and skills section using exact terminology from target job descriptions."  # Low-overlap message
+            "Your current skill overlap with the target role is below 40%. Tailor your CV summary and skills section using exact terminology from target job descriptions."  # Low-overlap message
         )  # End of append call
     elif coverage < 0.70:  # Tailor guidance for moderate benchmark overlap (40%-69%)
         recommendations.append(  # Append moderate-coverage advice
@@ -265,12 +329,13 @@ def generate_skill_gap_report(  # Define function generating candidate skill-gap
         )  # End of append call
     else:  # Tailor guidance for strong benchmark overlap (>=70%)
         recommendations.append(  # Append strong-coverage advice
-            "Strong skill alignment with this job family. Focus on quantifying measurable project outcomes and impact."  # High-overlap message
+            "Strong skill alignment with this target role. Focus on quantifying measurable project outcomes and impact."  # High-overlap message
         )  # End of append call
 
     return {  # Return compiled skill-gap report dictionary
         "cluster_id": target_cluster_profile.get("cluster_id", -1),  # Target cluster ID or -1 fallback
         "cluster_label": target_cluster_profile.get("label", ""),  # Target cluster display label
+        "target_role_label": target_role_label,  # Accurate human-readable target role derived from matched jobs
         "benchmark_skills": benchmark_skills[:15],  # Top 15 combined benchmark skills
         "matched_skills": matched,  # Skills already present on the resume
         "missing_skills": priority_missing[:10],  # Top 10 prioritized missing skills
@@ -317,8 +382,9 @@ def rule_based_career_mentor(  # Define deterministic mentor responding to user 
     if any(w in q for w in ["missing", "gap", "learn", "improve", "lack", "weak"]):  # Handle skill-gap / learning questions
         missing = skill_gap.get("missing_skills", [])  # Fetch prioritized missing skills list
         recs = skill_gap.get("recommendations", [])  # Fetch guidance recommendation bullets
+        role_display = skill_gap.get("target_role_label") or skill_gap.get("cluster_label", predicted_category)
         return (  # Return formatted skill-gap diagnosis
-            f"**Skill-Gap Diagnosis ({skill_gap.get('cluster_label', predicted_category)}):**\n"  # Header with target cluster/category
+            f"**Skill-Gap Diagnosis ({role_display}):**\n"  # Header with target role/category
             f"- **Missing high-demand skills:** {', '.join(missing[:8]) if missing else 'No critical gaps detected!'}\n"  # Top 8 missing skills
             f"- **Readiness score:** {skill_gap.get('readiness_pct', 0)}%\n"  # Readiness percentage
             f"- **Guidance:** {' '.join(recs)}"  # Joined recommendation text
@@ -329,8 +395,9 @@ def rule_based_career_mentor(  # Define deterministic mentor responding to user 
         if top_jobs_df is not None and not top_jobs_df.empty:  # Check if ranked recommendations exist
             best = top_jobs_df.iloc[0]  # Select highest-ranked job recommendation
             top_line = f" Your top match is **{best['Title']}** at **{best.get('Company', 'N/A')}** ({best['match_score_pct']}% match)."  # Format top job summary
+        role_display = skill_gap.get("target_role_label") or skill_gap.get("cluster_label", "N/A")
         return (  # Return overall fit and readiness summary
-            f"Your resume aligns with the **{predicted_category}** domain and job family **{skill_gap.get('cluster_label', 'N/A')}** "  # Domain and cluster summary
+            f"Your resume aligns with the **{predicted_category}** domain and target role **{role_display}** "  # Domain and role summary
             f"with **{skill_gap.get('readiness_pct', 0)}%** benchmark skill coverage.{top_line}"  # Coverage percent and optional top job line
         )  # End of fit response
 
@@ -338,14 +405,16 @@ def rule_based_career_mentor(  # Define deterministic mentor responding to user 
         titles = []  # Initialize list of top recommended job titles
         if top_jobs_df is not None and not top_jobs_df.empty:  # Check if recommendations DataFrame is populated
             titles = top_jobs_df["Title"].head(5).tolist()  # Collect top 5 recommended job titles
+        role_display = skill_gap.get("target_role_label") or skill_gap.get("cluster_label", "N/A")
         return (  # Return cluster and recommended role summary
-            f"Your resume best matches the **{skill_gap.get('cluster_label', 'N/A')}** role family "  # Assigned role family label
+            f"Your resume aligns with **{role_display}** "  # Accurate best-fit role label
             f"(career track: **{predicted_category}**).\n"  # Predicted career track
             f"- **Top recommended titles:** {', '.join(titles) if titles else 'Upload a resume to see ranked roles.'}"  # Comma-separated top titles or prompt
         )  # End of cluster/role response
 
+    role_display = skill_gap.get("target_role_label") or skill_gap.get("cluster_label", "N/A")
     return (  # Default fallback summary when no specific intent keyword matches
         f"Your recommended career track is **{predicted_category}** "  # Predicted domain track
-        f"(role family **{skill_gap.get('cluster_label', 'N/A')}**, readiness **{skill_gap.get('readiness_pct', 0)}%**). "  # Cluster and readiness info
+        f"(best-fit role **{role_display}**, readiness **{skill_gap.get('readiness_pct', 0)}%**). "  # Role and readiness info
         f"Top missing skills to focus on: {', '.join(skill_gap.get('missing_skills', [])[:5]) or 'None'}."  # Up to 5 missing skills
     )  # End of fallback mentor response

@@ -153,8 +153,17 @@ TECHNICAL_SKILLS = [  # Canonical list of technical and domain skills matched by
     "Networking", "Active Directory", "TCP/IP", "DNS", "DHCP", "VPN", "Firewall", "Cisco",  # Core networking and enterprise directory skills.
     "VLAN", "BGP", "OSPF", "Help Desk", "Technical Support", "Troubleshooting",  # Routing, switching, and IT support skills.
     # Embedded, Automotive, Hardware & Core Engineering
-    "Embedded Systems", "CANoe", "CANalyzer", "CAPL", "CAN Protocol", "LIN", "FlexRay", "UDS",  # Automotive bus, diagnostics, and Vector tools.
-    "AUTOSAR", "ISO 26262", "HIL Testing", "SIL Testing", "RTOS", "STM32", "SPI", "I2C", "UART",  # Automotive safety, simulation, and firmware protocols.
+    "Embedded Systems", "CANoe", "CANalyzer", "CAPL", "CAPL Scripting", "CAN Protocol", "CAN-FD", "CAN-TP", "LIN", "FlexRay", "UDS",  # Automotive bus, diagnostics, and Vector tools.
+    "AUTOSAR", "ASPICE", "J1939", "ISO 26262", "ISO 14229", "ISO 15765",  # Automotive standards and functional safety.
+    "ADAS", "Infotainment", "Android Auto", "Apple CarPlay", "Bluetooth",  # Automotive cockpit and ADAS domains.
+    "ECU Testing", "ECU Flashing", "USB Flashing", "UDS Flashing", "Vector VT System",  # ECU validation and HIL hardware.
+    "HIL Testing", "SIL Testing", "DTC", "DID", "RID", "NRC", "ADB", "Fastboot",  # HIL/SIL, diagnostics, and flashing tools.
+    "IBM Rational DOORS", "Tera Term", "DLT Viewer", "Dyna Panel", "Dyna 4",  # Automotive requirements/logging/HIL tools.
+    "V-Model", "SDLC", "STLC", "Black-Box Testing", "Exploratory Testing", "Retesting",  # Testing lifecycle and methodologies.
+    "Stress Testing", "Thermal Testing", "Fault Injection Testing", "Fault Management",  # Robustness and fault testing.
+    "Test Case Design", "Requirements Analysis", "Requirements Traceability", "Defect Tracking",  # QA process skills.
+    "Root Cause Analysis", "Use Case Analysis", "Boundary Value Analysis", "Equivalence Partitioning",  # Test design techniques.
+    "RTOS", "STM32", "SPI", "I2C", "UART",  # Automotive safety, simulation, and firmware protocols.
     "Verilog", "VHDL", "FPGA", "PCB Design", "VLSI", "LabVIEW", "PLC", "SCADA",  # Electronics, FPGA, and industrial automation tools.
     "AutoCAD", "SolidWorks", "Revit", "CATIA", "ANSYS", "CNC",  # Mechanical, civil, and manufacturing CAD/CAE tools.
     # Office & Productivity

@@ -778,7 +778,7 @@ def test_senior_qa_full_skill_extraction_and_false_positive_guards():
         "System Testing", "API Testing", "Performance Testing", "Automation Testing",
         "Smoke Testing", "Sanity Testing", "UAT", "Load Testing", "JMeter", "LoadRunner",
         "Selenium", "Appium", "TestRail", "Zephyr", "Bugzilla", "Cucumber", "BDD",
-        "Robot Framework", "CANoe", "CANalyzer", "CAPL", "CAN Protocol", "LIN", "FlexRay",
+        "Robot Framework", "CANoe", "CANalyzer", "CAPL Scripting", "CAN Protocol", "LIN", "FlexRay",
         "UDS", "AUTOSAR", "ISO 26262", "HIL Testing", "SIL Testing", "Jenkins", "Docker",
         "Postman", "JIRA", "SQL", "Python", "Pytest", "RestAssured", "Bitbucket",
     ]:
@@ -818,6 +818,33 @@ def test_senior_qa_full_skill_extraction_and_false_positive_guards():
         assert must_tech.lower() in edge_tech_low, f"Missing tech skill: {must_tech}"
     for must_soft in ["Active Listening", "Teamwork", "Adaptability"]:
         assert must_soft.lower() in edge_soft_low, f"Missing soft skill: {must_soft}"
+
+    # 5. Embedded Tester role inference must NOT fall back to "Project Manager"
+    engine = SmartHireRealtimeEngine.load()
+    emb_cv = (
+        "HAREENDRA | Pune | 8639518438 | hareendra1231@gmail.com\n"
+        "SUMMARY\n"
+        "Automotive Embedded System Testing Engineer with 4.2 years experience in Infotainment and ADAS validation "
+        "using Vector CANoe, CANalyzer, CAPL scripting, CAN-FD, CAN-TP, UDS, AUTOSAR, ISO 26262, HIL Testing.\n"
+        "TECHNICAL SKILLS\n"
+        "Testing Tools: CANoe, CANalyzer\n"
+        "Communication Protocols: CAN, CAN-TP, CAN-FD, LIN, Ethernet, UDS\n"
+        "Standards: ISO 14229, ISO 15765, ISO 26262\n"
+        "EXPERIENCE\n"
+        "System Testing Engineer (4.2 years) - Smoke, Sanity, Functional, Exploratory, Regression, Retesting, Stress, and Thermal testing.\n"
+        "EDUCATION\n"
+        "B.Tech - Mechanical Engineering\n"
+    )
+    emb_res = engine.analyze_resume(emb_cv, top_n=10)
+    assert emb_res["skill_gap"]["target_role_label"] == "Embedded & QA Systems Testing"
+    assert "Project Manager" not in emb_res["cluster"]["cluster_label"]
+    emb_tech = {s.lower() for s in emb_res["profile"]["technical_skills"]}
+    assert "regression" not in emb_tech
+    assert "regression testing" in emb_tech
+    assert "functional testing" in emb_tech
+    assert "smoke testing" in emb_tech
+    assert not any(":" in s for s in emb_res["profile"]["technical_skills"])
+    assert "communication" not in {s.lower() for s in emb_res["profile"]["soft_skills"]}
 
 
 
