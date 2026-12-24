@@ -1671,8 +1671,59 @@ def _render_skill_chips(skills: list, variant: str = "tech", empty_text: str = "
     st.markdown(f"<div class='chip-wrap'>{chips}</div>", unsafe_allow_html=True)
 
 
+def _resolve_job_salary_display(job: dict, salary_bm: dict | None) -> tuple[str, bool]:
+    """Return (salary_label, is_disclosed). Uses real corpus estimate when posting omits salary."""
+    raw_disp = str(job.get("salary_display") or "Not Disclosed").strip()
+    if raw_disp and raw_disp != "Not Disclosed":
+        return raw_disp, True
+    if salary_bm:
+        loc_low = str(job.get("Location", "") or "").lower()
+        src_low = str(job.get("Source", "") or "").lower()
+        is_global = "kaggle" in src_low or any(c in loc_low for c in ("usa", "united states", "uk", "germany", "canada", "australia", "singapore"))
+        if is_global and salary_bm.get("usd"):
+            return f"Est. {salary_bm['usd']['range_display']}", False
+        if salary_bm.get("inr"):
+            return f"Est. {salary_bm['inr']['range_display']}", False
+        if salary_bm.get("usd"):
+            return f"Est. {salary_bm['usd']['range_display']}", False
+    return "Package varies by company", False
+
+
+@st.dialog("Job Details & Fit Breakdown", width="large")
+def _show_job_details_dialog(job: dict, salary_label: str, is_disclosed: bool) -> None:
+    """Modal dialog displaying complete details, package, matched/missing skills, and responsibilities."""
+    sal_tag = "Disclosed Package" if is_disclosed else "Estimated Package (from real corpus)"
+    st.markdown(f"### {job.get('Title', 'Role')}")
+    st.caption(
+        f"🏢 **{job.get('Company', 'Hiring Organization')}**  ·  "
+        f"📍 {job.get('Location', 'Flexible')}  ·  "
+        f"⏳ {job.get('ExperienceLevel', 'Open')}  ·  "
+        f"📂 {job.get('Source', 'Corpus')}"
+    )
+    d1, d2, d3, d4 = st.columns(4)
+    d1.metric("Overall Match", f"{job.get('match_score_pct', 0)}%")
+    d2.metric("Shortlist Fit", f"{job.get('fit_score_pct', 0)}%", str(job.get("fit_verdict", "")))
+    d3.metric("Skill Coverage", f"{job.get('skill_coverage_pct', 0)}%")
+    d4.metric("Salary Package", salary_label, sal_tag)
+
+    st.divider()
+    dc1, dc2 = st.columns(2, gap="medium")
+    with dc1:
+        st.markdown(f"**✅ Matched Skills ({len(job.get('matched_skills', []))})**")
+        _render_skill_chips(job.get("matched_skills", []), variant="matched", empty_text="None matched yet.")
+    with dc2:
+        st.markdown(f"**🟡 Skills to Add ({len(job.get('missing_skills', []))})**")
+        _render_skill_chips(job.get("missing_skills", []), variant="missing", empty_text="All listed skills covered!")
+
+    st.divider()
+    st.markdown("**📋 Role Description & Responsibilities**")
+    st.write(str(job.get("Responsibilities", "") or "No additional description provided."))
+    if st.button("Close", type="primary", use_container_width=True, key="jr_dialog_close_btn"):
+        st.rerun()
+
+
 def _render_salary_benchmark_banner(salary_bm: dict | None, role_label: str = "") -> None:
-    """Render a transparent, real-dataset salary benchmark banner (India INR & Global USD)."""
+    """Render a transparent, real-dataset salary benchmark banner highlighting the estimated package."""
     if not salary_bm or not salary_bm.get("total_disclosed"):
         return
     inr = salary_bm.get("inr")
@@ -1680,15 +1731,22 @@ def _render_salary_benchmark_banner(salary_bm: dict | None, role_label: str = ""
     exp_scope = str(salary_bm.get("exp_scope", "All Experience"))
     shown_role = str(role_label or salary_bm.get("role", "Target Role"))
 
+    est_headline_parts = []
+    if inr:
+        est_headline_parts.append(f"India ~<b>{html.escape(inr['median_display'])}</b>")
+    if usd:
+        est_headline_parts.append(f"Global ~<b>{html.escape(usd['median_display'])}</b>")
+    est_headline = " &nbsp;&middot;&nbsp; ".join(est_headline_parts)
+
     boxes = []
     if inr:
         boxes.append(
             "<div style='flex:1;min-width:220px;background:#0d1a16;border:1px solid rgba(52,211,153,0.38);"
             "border-radius:12px;padding:0.75rem 0.95rem;'>"
             "<div style='font-size:0.68rem;font-weight:700;letter-spacing:0.06em;color:#6ee7b7;'>"
-            f"🇮🇳 INDIA MARKET (INR) &middot; {inr['sample_count']} REAL POSTINGS</div>"
-            f"<div style='font-size:1.18rem;font-weight:800;color:#ffffff;margin-top:0.2rem;'>{html.escape(inr['range_display'])}</div>"
-            f"<div style='font-size:0.78rem;color:#cbd5e1;margin-top:0.12rem;'>Median: <b style='color:#6ee7b7;'>{html.escape(inr['median_display'])}</b> &middot; P25–P75</div>"
+            f"🇮🇳 ESTIMATED INDIA PACKAGE (INR) &middot; {inr['sample_count']} REAL POSTINGS</div>"
+            f"<div style='font-size:1.2rem;font-weight:800;color:#ffffff;margin-top:0.2rem;'>{html.escape(inr['range_display'])}</div>"
+            f"<div style='font-size:0.78rem;color:#cbd5e1;margin-top:0.12rem;'>Estimated Avg: <b style='color:#6ee7b7;'>{html.escape(inr['median_display'])}</b> &middot; P25–P75</div>"
             "</div>"
         )
     if usd:
@@ -1696,9 +1754,9 @@ def _render_salary_benchmark_banner(salary_bm: dict | None, role_label: str = ""
             "<div style='flex:1;min-width:220px;background:#111427;border:1px solid rgba(167,139,250,0.4);"
             "border-radius:12px;padding:0.75rem 0.95rem;'>"
             "<div style='font-size:0.68rem;font-weight:700;letter-spacing:0.06em;color:#c4b5fd;'>"
-            f"🌍 GLOBAL MARKET (USD) &middot; {usd['sample_count']} REAL POSTINGS</div>"
-            f"<div style='font-size:1.18rem;font-weight:800;color:#ffffff;margin-top:0.2rem;'>{html.escape(usd['range_display'])}</div>"
-            f"<div style='font-size:0.78rem;color:#cbd5e1;margin-top:0.12rem;'>Median: <b style='color:#c4b5fd;'>{html.escape(usd['median_display'])}</b> &middot; P25–P75</div>"
+            f"🌍 ESTIMATED GLOBAL PACKAGE (USD) &middot; {usd['sample_count']} REAL POSTINGS</div>"
+            f"<div style='font-size:1.2rem;font-weight:800;color:#ffffff;margin-top:0.2rem;'>{html.escape(usd['range_display'])}</div>"
+            f"<div style='font-size:0.78rem;color:#cbd5e1;margin-top:0.12rem;'>Estimated Avg: <b style='color:#c4b5fd;'>{html.escape(usd['median_display'])}</b> &middot; P25–P75</div>"
             "</div>"
         )
     if not boxes:
@@ -1709,8 +1767,8 @@ def _render_salary_benchmark_banner(salary_bm: dict | None, role_label: str = ""
         <div style="background:#0b0b12;border:1px solid #2e2e48;border-radius:14px;
                     padding:0.85rem 1rem;margin:0.65rem 0 1rem 0;">
             <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.4rem;margin-bottom:0.55rem;">
-                <span style="font-size:0.82rem;font-weight:700;color:#ffffff;">💰 Real-Time Salary Benchmark — {html.escape(shown_role)}</span>
-                <span style="font-size:0.72rem;color:#94a3b8;">Experience window: <b style="color:#e2e8f0;">{html.escape(exp_scope)}</b> &middot; Naukri + Kaggle corpus</span>
+                <span style="font-size:0.84rem;font-weight:700;color:#ffffff;">💰 Estimated Salary Package — {html.escape(shown_role)}</span>
+                <span style="font-size:0.75rem;color:#e2e8f0;">{est_headline} &nbsp;|&nbsp; <span style="color:#94a3b8;">{html.escape(exp_scope)}</span></span>
             </div>
             <div style="display:flex;flex-wrap:wrap;gap:0.7rem;">
                 {''.join(boxes)}
@@ -1793,38 +1851,11 @@ def _build_markdown_report(resume_label: str, analysis: dict, role_scope: str) -
         f"- **Technical:** {', '.join(profile['technical_skills']) or 'None'}",
         f"- **Soft:** {', '.join(profile['soft_skills']) or 'None'}",
         "",
-        "## Extracted Projects",
-    ]
-    _proj_details = profile.get("project_details", [])
-    if _proj_details:
-        for _pi, _pd in enumerate(_proj_details, start=1):
-            _meta_bits = []
-            if _pd.get("domain"):
-                _meta_bits.append(f"Domain: {_pd['domain']}")
-            if _pd.get("duration"):
-                _meta_bits.append(f"Duration: {_pd['duration']}")
-            if _pd.get("client"):
-                _meta_bits.append(f"Client: {_pd['client']}")
-            lines.append(f"### {_pi}. {_pd.get('title', 'Project')}")
-            if _meta_bits:
-                lines.append(f"- {' | '.join(_meta_bits)}")
-            if _pd.get("skills"):
-                lines.append(f"- **Verified Skills:** {', '.join(_pd['skills'])}")
-            if _pd.get("metrics"):
-                lines.append(f"- **Metrics:** {', '.join(_pd['metrics'])}")
-            if _pd.get("highlights"):
-                lines.append("- **Key Responsibilities:**")
-                for _hl in _pd["highlights"]:
-                    lines.append(f"  - {_hl}")
-    else:
-        lines.append(f"- {'; '.join(profile.get('projects', [])) or 'No dedicated projects section detected.'}")
-    lines.extend([
-        "",
         "## Priority Missing Skills",
         f"- {', '.join(gap['missing_skills']) or 'No critical gaps detected'}",
         "",
         "## Top Recommended Roles",
-    ])
+    ]
     for i, r in enumerate(recs, start=1):
         sal_str = r.get("salary_display") or "Not Disclosed"
         lines.append(
@@ -2403,7 +2434,6 @@ def _render_resume_analyzer_page(engine: SmartHireRealtimeEngine) -> None:
         _flow_role = _sg_flow.get("target_role_label") or _clean_family_label(_sg_flow.get("cluster_label", ""))
         _n_tech = len(profile.get("technical_skills", []))
         _n_soft = len(profile.get("soft_skills", []))
-        _n_proj = len(profile.get("projects", []))
         _n_recs = len(analysis.get("recommendations", []))
         _ready_pct = _sg_flow.get("readiness_pct", 0.0)
         st.markdown(
@@ -2412,7 +2442,7 @@ def _render_resume_analyzer_page(engine: SmartHireRealtimeEngine) -> None:
                         background:#0f0f18;border:1px solid #2e2e48;border-radius:12px;
                         padding:0.7rem 0.95rem;margin:0.75rem 0 0.95rem 0;font-size:0.78rem;color:#e2e8f0;">
                 <span style="font-weight:700;color:#a78bfa;letter-spacing:0.05em;margin-right:0.2rem;">DATA FLOW</span>
-                <span style="background:#171726;border:1px solid #32324d;border-radius:999px;padding:0.2rem 0.65rem;">1. <b>{_n_tech}</b> tech &middot; <b>{_n_soft}</b> soft &middot; <b>{_n_proj}</b> projects</span>
+                <span style="background:#171726;border:1px solid #32324d;border-radius:999px;padding:0.2rem 0.65rem;">1. <b>{_n_tech}</b> tech &middot; <b>{_n_soft}</b> soft skills</span>
                 <span style="color:#64748b;">&rarr;</span>
                 <span style="background:#171726;border:1px solid #32324d;border-radius:999px;padding:0.2rem 0.65rem;">2. Track: <b>{html.escape(str(predicted_cat))}</b></span>
                 <span style="color:#64748b;">&rarr;</span>
@@ -2468,113 +2498,6 @@ def _render_resume_analyzer_page(engine: SmartHireRealtimeEngine) -> None:
                 """,
                 unsafe_allow_html=True,
             )
-
-        # Category 3: Rich Structured Projects Extracted (portfolio-ready cards)
-        project_details = profile.get("project_details", [])
-        projects_list = profile.get("projects", [])
-        proj_cards_html = ""
-        portfolio_rows_html = ""
-        if project_details:
-            card_chunks = []
-            summary_chunks = []
-            for p_idx, p in enumerate(project_details, start=1):
-                p_title = html.escape(str(p.get("title", "Project")))
-                p_domain = html.escape(str(p.get("domain", "Software / Engineering")))
-                p_dur = str(p.get("duration", "") or "").strip()
-                p_client = str(p.get("client", "") or "").strip()
-                p_summary = html.escape(str(p.get("summary", "") or ""))
-                p_skills = p.get("skills", []) or []
-                p_metrics = p.get("metrics", []) or []
-                p_highlights = p.get("highlights", []) or []
-                p_resp_cnt = int(p.get("responsibility_count", len(p_highlights)))
-
-                meta_items = []
-                if p_dur:
-                    meta_items.append(f"⏳ {html.escape(p_dur)}")
-                if p_client:
-                    meta_items.append(f"🏢 Client: <b style='color:#e2e8f0;'>{html.escape(p_client)}</b>")
-                if p_resp_cnt:
-                    meta_items.append(f"📋 {p_resp_cnt} {'highlight' if p_resp_cnt == 1 else 'highlights'}")
-                if p_metrics:
-                    meta_items.append(f"📊 <b style='color:#6ee7b7;'>{html.escape(', '.join(p_metrics))}</b>")
-                meta_html = " &nbsp;&middot;&nbsp; ".join(meta_items)
-
-                skill_chips = "".join(
-                    f"<span class='skill-chip chip-project' style='font-size:0.72rem;padding:0.16rem 0.52rem;'>{html.escape(str(s))}</span>"
-                    for s in p_skills[:14]
-                )
-                extra_sk_note = (
-                    f"<span style='font-size:0.72rem;color:#7dd3fc;align-self:center;'>+{len(p_skills) - 14} more</span>"
-                    if len(p_skills) > 14
-                    else ""
-                )
-                bullets_li = "".join(
-                    f"<li style='margin:0.22rem 0;color:#cbd5e1;font-size:0.8rem;line-height:1.45;'>{html.escape(str(b))}</li>"
-                    for b in p_highlights
-                )
-                bullets_block = (
-                    f"<details style='margin-top:0.55rem;' {'open' if p_idx == 1 and len(p_highlights) <= 10 else ''}>"
-                    f"<summary style='cursor:pointer;color:#7dd3fc;font-size:0.78rem;font-weight:600;'>"
-                    f"Key Responsibilities &amp; Details ({p_resp_cnt})</summary>"
-                    f"<ul style='margin:0.45rem 0 0.1rem 1.1rem;padding:0;'>{bullets_li}</ul>"
-                    f"</details>"
-                    if bullets_li
-                    else ""
-                )
-                card_chunks.append(
-                    f"<div style='background:#0f1420;border:1px solid rgba(56,189,248,0.28);border-radius:12px;"
-                    f"padding:0.85rem 1rem;margin-top:0.6rem;'>"
-                    f"<div style='display:flex;justify-content:space-between;align-items:flex-start;gap:0.6rem;flex-wrap:wrap;'>"
-                    f"<div style='font-size:0.95rem;font-weight:700;color:#ffffff;'>"
-                    f"<span style='color:#38bdf8;margin-right:0.35rem;'>#{p_idx}</span>{p_title}</div>"
-                    f"<span style='background:rgba(14,165,233,0.2);border:1px solid rgba(56,189,248,0.45);"
-                    f"color:#bae6fd;border-radius:999px;padding:0.12rem 0.6rem;font-size:0.72rem;font-weight:700;'>"
-                    f"{p_domain}</span></div>"
-                    + (f"<div style='font-size:0.76rem;color:#94a3b8;margin-top:0.3rem;'>{meta_html}</div>" if meta_html else "")
-                    + f"<div style='font-size:0.8rem;color:#cbd5e1;margin-top:0.4rem;line-height:1.45;'>{p_summary}</div>"
-                    + (f"<div class='chip-wrap' style='margin:0.5rem 0 0 0;gap:0.32rem;'>{skill_chips}{extra_sk_note}</div>" if skill_chips else "")
-                    + bullets_block
-                    + "</div>"
-                )
-                top5_txt = " &middot; ".join(html.escape(str(s)) for s in p_skills[:6])
-                summary_chunks.append(
-                    f"<div style='font-size:0.77rem;color:#e2e8f0;margin-top:0.22rem;'>"
-                    f"<b style='color:#7dd3fc;'>{p_title}</b> &mdash; {p_domain}"
-                    + (f" <span style='color:#94a3b8;'>({top5_txt})</span>" if top5_txt else "")
-                    + "</div>"
-                )
-            proj_cards_html = "".join(card_chunks)
-            portfolio_rows_html = (
-                "<div style='margin-top:0.75rem;padding:0.65rem 0.85rem;border-radius:10px;"
-                "background:rgba(15,23,42,0.75);border:1px dashed rgba(56,189,248,0.38);'>"
-                "<div style='font-size:0.7rem;font-weight:700;letter-spacing:0.06em;color:#38bdf8;'>"
-                "PORTFOLIO SUMMARY (VERIFIED SKILLS ONLY &mdash; ZERO HALLUCINATION)</div>"
-                + "".join(summary_chunks)
-                + "</div>"
-            )
-        elif projects_list:
-            proj_cards_html = "<div class='chip-wrap' style='margin:0;'>" + "".join(
-                f"<span class='skill-chip chip-project'>📁 {html.escape(str(p))}</span>" for p in projects_list
-            ) + "</div>"
-        else:
-            proj_cards_html = "<span style='font-size:0.8rem;color:#94a3b8;'>No dedicated projects section detected in this resume.</span>"
-
-        st.markdown(
-            f"""
-            <div class="sh-skill-cat-card sh-skill-cat-projects" style="margin-top:0.75rem;">
-                <div class="sh-skill-cat-head">
-                    <div class="sh-skill-cat-title">
-                        <span class="sh-skill-cat-num is-projects">3</span>
-                        <span>Projects Extracted</span>
-                    </div>
-                    <span class="sh-skill-cat-count is-projects">{len(project_details) or len(projects_list)}</span>
-                </div>
-                {proj_cards_html}
-                {portfolio_rows_html}
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
 
         _render_candidate_details_card(profile)
         _render_salary_benchmark_banner(analysis.get("salary_benchmark"), role_label=_flow_role)
@@ -2694,31 +2617,32 @@ def _render_job_recommendations_page(engine: SmartHireRealtimeEngine) -> None:
     role_scope = st.session_state["role_scope"]
     top_n = st.session_state["top_n"]
     _jr_role = analysis.get("skill_gap", {}).get("target_role_label") or ""
-    _render_salary_benchmark_banner(analysis.get("salary_benchmark"), role_label=_jr_role)
+    _jr_sal_bm = analysis.get("salary_benchmark")
+    _render_salary_benchmark_banner(_jr_sal_bm, role_label=_jr_role)
 
     st.subheader(f"Top {top_n} Recommended Roles — {role_scope}")
     if rec_df.empty:
         st.warning("No roles matched your active filters. Try broadening Location, Keyword, or Career Stage.")
         return
 
-    # 2-Column Match Cards Grid (matching video layout)
+    # 2-Column Match Cards Grid with Est. Salary Package & clickable "See Details →" button
     rows = rec_df.to_dict(orient="records")
     for i in range(0, len(rows), 2):
         c_left, c_right = st.columns(2, gap="medium")
-        for col, job in zip((c_left, c_right), rows[i : i + 2]):
+        for offset, (col, job) in enumerate(zip((c_left, c_right), rows[i : i + 2])):
+            card_idx = i + offset
             skills = job.get("job_skills", [])[:5]
             chips_html = "".join(f"<span class='skill-chip chip-tech'>{html.escape(str(s))}</span>" for s in skills)
-            sal_disp = str(job.get("salary_display") or "Not Disclosed")
-            sal_is_disclosed = sal_disp != "Not Disclosed"
+            sal_disp, sal_is_disclosed = _resolve_job_salary_display(job, _jr_sal_bm)
             sal_style = (
                 "background:rgba(16,185,129,0.18);border:1px solid rgba(52,211,153,0.45);color:#6ee7b7;"
                 if sal_is_disclosed
-                else "background:#171724;border:1px solid #2e2e44;color:#94a3b8;"
+                else "background:rgba(139,92,246,0.18);border:1px solid rgba(196,181,253,0.42);color:#ddd6fe;"
             )
             with col:
                 st.markdown(
                     f"""
-                    <div class="job-card-sh">
+                    <div class="job-card-sh" style="margin-bottom:0.45rem;">
                         <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:0.75rem;">
                             <div>
                                 <div style="font-size:1.05rem;font-weight:700;color:#ffffff;">{html.escape(str(job['Title']))}</div>
@@ -2744,17 +2668,25 @@ def _render_job_recommendations_page(engine: SmartHireRealtimeEngine) -> None:
                     """,
                     unsafe_allow_html=True,
                 )
+                if st.button(
+                    "See Details →",
+                    key=f"jr_see_details_{card_idx}",
+                    type="primary",
+                    use_container_width=True,
+                ):
+                    _show_job_details_dialog(job, sal_disp, sal_is_disclosed)
+                st.markdown("<div style='height:0.65rem;'></div>", unsafe_allow_html=True)
 
     with st.expander("Full Ranked Table & Role Inspector", expanded=False):
-        _tbl_cols = [
-            "Title", "Company", "Location", "ExperienceLevel",
+        table_df = rec_df.copy()
+        table_df["Salary / Est. Package"] = [
+            _resolve_job_salary_display(r, _jr_sal_bm)[0] for r in rows
         ]
-        if "salary_display" in rec_df.columns:
-            _tbl_cols.append("salary_display")
-        _tbl_cols += ["match_score_pct", "fit_score_pct", "fit_verdict", "skill_coverage_pct"]
-        display_df = rec_df[_tbl_cols].rename(columns={
+        display_df = table_df[[
+            "Title", "Company", "Location", "ExperienceLevel",
+            "Salary / Est. Package", "match_score_pct", "fit_score_pct", "fit_verdict", "skill_coverage_pct",
+        ]].rename(columns={
             "ExperienceLevel": "Experience",
-            "salary_display": "Salary",
             "match_score_pct": "Match %",
             "fit_score_pct": "Fit Score %",
             "fit_verdict": "Shortlist Verdict",
@@ -2769,12 +2701,13 @@ def _render_job_recommendations_page(engine: SmartHireRealtimeEngine) -> None:
             key="jr_inspect_select",
         )
         sel = rec_df.iloc[selected_idx]
+        sel_sal, sel_is_disc = _resolve_job_salary_display(rows[selected_idx], _jr_sal_bm)
         m1, m2, m3, m4, m5 = st.columns(5)
         m1.metric("Shortlist Fit Score", f"{sel['fit_score_pct']}%", sel["fit_verdict"])
         m2.metric("Overall Match", f"{sel['match_score_pct']}%")
         m3.metric("Skill Coverage", f"{sel['skill_coverage_pct']}%")
         m4.metric("Required Exp", str(sel["ExperienceLevel"]))
-        m5.metric("Salary", str(sel.get("salary_display") or "Not Disclosed"))
+        m5.metric("Salary Package", sel_sal, "Disclosed" if sel_is_disc else "Estimated")
 
         sc1, sc2 = st.columns(2)
         with sc1:
