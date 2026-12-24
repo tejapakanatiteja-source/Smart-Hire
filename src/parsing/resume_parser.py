@@ -988,26 +988,36 @@ def extract_candidate_details(text: str) -> Dict[str, str]:  # Extract essential
 
 
 _PROJECTS_HEADER_RE = re.compile(
-    rf"(?im)^\s*{_OPT_LEAD}(?:(?:academic|key|personal|major|mini|capstone|notable|selected|professional|live|industry|freelance)\s+)*"
-    r"projects?(?:\s+(?:work|experience|summary|details|highlights))?\b[:\-]?\s*$",
+    rf"(?im)^\s*(?:[^\w\s]\s*)*{_OPT_LEAD}(?:(?:academic|key|personal|major|mini|capstone|notable|selected|professional|live|industry|freelance|final\s+year|college|research)\s+)*"
+    r"projects?(?:\s+(?:work|experience|summary|details|highlights|undertaken|handled|done|completed|list|portfolio))?"
+    r"(?:\s*(?:&|and|/)\s*(?:internships?|achievements?|certifications?|publications?|experience|activities|workshops?))?\b\s*[:\-–—]?(.*)$",
 )
 _PROJECTS_STOP_HEADER_RE = re.compile(
-    rf"(?im)^\s*{_OPT_LEAD}(?:"
+    rf"(?im)^\s*(?:[^\w\s]\s*)*{_OPT_LEAD}(?:"
     r"(?:career\s+)?(?:objective|summary|professional\s+summary|executive\s+summary|profile|about\s+me)"
     r"|education(?:al)?(?:\s+qualifications?)?|academic\s+(?:background|qualifications?|profile)|academics|qualifications?"
     r"|(?:work|professional|relevant|teaching|research|industry|internship)\s+experience|experience|work\s+history|career\s+history|employment(?:\s+history)?|internships?"
-    r"|certifications?|licenses?|achievements?|awards?|publications?|references?|languages?|declaration|hobbies|interests|strengths|activities"
+    r"|certifications?|licenses?|achievements?|awards?|publications?|references?|languages?|declaration|hobbies|interests|strengths|activities|personal\s+details"
     r"|(?:technical\s+skills|core\s+competencies|areas\s+of\s+expertise|key\s+skills|core\s+skills|skills(?:\s*&\s*tools)?|technologies|tech\s+stack|technical\s+proficiencies|soft\s+skills)"
     r")\b[:\-]?\s*$",
 )
 _PROJECT_LABELED_RE = re.compile(
-    r"^\s*(?:project\s*(?:#?\d{1,2}|[ivx]{1,4})?)\s*[:\-–—]\s*(.+)$",
+    r"^\s*(?:(?:major|mini|capstone|final\s+year|academic|personal|key|live)\s+)?project"
+    r"(?:\s+title|\s+name)?(?:\s*(?:[-–—#]?\s*\d{1,2}|[ivx]{1,4}))?\s*[:\-–—]\s*(.+)$",
     re.IGNORECASE,
 )
+_PROJECT_META_LINE_RE = re.compile(
+    r"^(?:description|tech\s*stack|technologies|tools(?:\s+used)?|role|duration|environment|client|team\s+size|"
+    r"outcome|result|impact|responsibilities|objective|summary|overview|github|link|url|demo|languages?|"
+    r"frameworks?|database|platform|domain|methodology)\s*:",
+    re.IGNORECASE,
+)
+_NUMBERED_PREFIX_RE = re.compile(r"^\s*\d{1,2}\s*[.)]\s+")
 _ACTION_VERB_START_RE = re.compile(
     r"^(?:built|developed|designed|created|implemented|engineered|verified|validated|performed|tested|"
     r"analyzed|applied|identified|logged|used|worked|prepared|automated|deployed|integrated|led|managed|"
-    r"achieved|reduced|improved|optimized|maintained|collaborated|supported|executed|conducted)\b",
+    r"achieved|reduced|improved|optimized|maintained|collaborated|supported|executed|conducted|trained|"
+    r"solved|constructed|architected|configured|migrated|documented|monitored)\b",
     re.IGNORECASE,
 )
 _BULLET_LINE_RE = re.compile(r"^\s*[•▪▸►◆◇●○\-\*\u2022\u25aa\u25b8\u25ba]\s+")
@@ -1023,24 +1033,30 @@ def extract_projects(text: str) -> List[str]:
 
     def _clean_project_title(raw_title: str) -> str:
         title = re.sub(r"\s+", " ", raw_title).strip(" \t•▪▸►-*")
-        # Strip trailing long action-verb description after em/en dash or spaced hyphen
-        parts = re.split(r"\s+[—–-]\s+", title, maxsplit=1)
+        title = _NUMBERED_PREFIX_RE.sub("", title).strip()
+        # Clean stray "1: " / "2 - " left over from "Project - 1: Title"
+        title = re.sub(r"^\d{1,2}\s*[:\-–—]\s*", "", title).strip()
+        # Strip trailing long action-verb description after em/en dash, spaced hyphen, or colon
+        parts = re.split(r"\s+[—–-]\s+|\s*:\s+", title, maxsplit=1)
         if len(parts) == 2 and parts[0].strip() and _ACTION_VERB_START_RE.search(parts[1].strip()):
             title = parts[0].strip()
-        # Strip trailing period and avoid huge sentence dumps
-        title = title.rstrip(".")
+        title = title.rstrip(".,;")
         if len(title) > 110:
             title = title[:107].rstrip() + "..."
         return title
 
     def _add_project(raw_title: str) -> None:
         cleaned = _clean_project_title(raw_title)
-        if not cleaned or len(cleaned) < 3 or len(cleaned.split()) < 1:
+        if not cleaned or len(cleaned) < 3:
+            return
+        if _PROJECT_META_LINE_RE.match(cleaned):
             return
         low = cleaned.lower()
-        if low in seen or low in {"none", "n/a", "nil", "declaration"}:
+        if low in seen or low in {"none", "n/a", "nil", "declaration", "projects", "project"}:
             return
         if _ACTION_VERB_START_RE.match(cleaned) and "|" not in cleaned and ":" not in cleaned:
+            return
+        if _PROJECTS_STOP_HEADER_RE.match(cleaned):
             return
         projects.append(cleaned)
         seen.add(low)
@@ -1050,48 +1066,72 @@ def extract_projects(text: str) -> List[str]:
         line = raw_ln.strip()
         if not line:
             continue
-        if _PROJECTS_HEADER_RE.match(line):
-            in_projects = True
-            continue
+        hdr_match = _PROJECTS_HEADER_RE.match(line)
+        if hdr_match and not _PROJECT_LABELED_RE.match(line):
+            trailing = (hdr_match.group(1) or "").strip()
+            # Only treat as a PROJECTS section header if nothing or an inline list follows
+            if not trailing or line.rstrip().endswith(":") or ":" in line:
+                in_projects = True
+                if trailing and ":" in line:
+                    for item in re.split(r"[,;|]+", trailing):
+                        if item.strip():
+                            _add_project(item)
+                continue
         if in_projects and _PROJECTS_STOP_HEADER_RE.match(line):
             in_projects = False
             continue
         if not in_projects:
             continue
 
-        # Rule A: Explicit "Project 1: ..." / "Project 2: ..."
+        if _PROJECT_META_LINE_RE.match(line):
+            continue
+
+        # Rule A: Explicit "Project 1: ..." / "Project - 1: ..." / "Project Title: ..."
         labeled = _PROJECT_LABELED_RE.match(line)
         if labeled:
             _add_project(labeled.group(1))
             continue
 
-        # Skip bullet description lines unless they explicitly carry a "Title — Built ..." pattern
+        # Rule B: Bulleted line carrying "Title: Built ..." or "Title — Built ..."
         is_bullet = bool(_BULLET_LINE_RE.match(raw_ln))
         if is_bullet:
             body = _BULLET_LINE_RE.sub("", raw_ln).strip()
-            dash_parts = re.split(r"\s+[—–-]\s+", body, maxsplit=1)
-            if len(dash_parts) == 2 and _ACTION_VERB_START_RE.search(dash_parts[1].strip()) and 3 <= len(dash_parts[0].strip()) <= 75:
-                _add_project(dash_parts[0])
+            if _PROJECT_META_LINE_RE.match(body):
+                continue
+            sep_parts = re.split(r"\s+[—–-]\s+|\s*:\s+", body, maxsplit=1)
+            if len(sep_parts) == 2 and _ACTION_VERB_START_RE.search(sep_parts[1].strip()) and 3 <= len(sep_parts[0].strip()) <= 85:
+                _add_project(sep_parts[0])
             continue
 
-        # Rule B/C: Standalone non-bullet heading line inside Projects section
-        has_inline_desc = bool(re.search(r"\s+[—–-]\s+", line)) and bool(
-            _ACTION_VERB_START_RE.search(re.split(r"\s+[—–-]\s+", line, maxsplit=1)[1].strip())
-        )
-        if (not line.endswith(".") or has_inline_desc) and line[0].isupper() and 4 <= len(line) <= 220:
-            # Skip obvious tech-stack or metadata continuation lines
-            if re.match(r"^(?:tech\s*stack|technologies|tools|role|duration|environment|client|team\s+size)\s*:", line, re.IGNORECASE):
-                continue
-            # Require either an inline description, separator (| / — / – / :), or concise title length (<= 10 words)
-            if has_inline_desc or any(sep in line for sep in ("|", "—", "–", ":")) or len(line.split()) <= 10:
+        # Rule C: Numbered project line like "1. SmartHire (Python, Streamlit)"
+        if _NUMBERED_PREFIX_RE.match(line):
+            _add_project(line)
+            continue
+
+        # Rule D: Standalone heading line inside Projects section
+        sep_parts = re.split(r"\s+[—–-]\s+|\s*:\s+", line, maxsplit=1)
+        has_inline_desc = len(sep_parts) == 2 and bool(_ACTION_VERB_START_RE.search(sep_parts[1].strip()))
+        is_concise_title = len(line.split()) <= 8 and not _ACTION_VERB_START_RE.match(line)
+        if line[0].isupper() and 4 <= len(line) <= 220:
+            if has_inline_desc or any(sep in line for sep in ("|", "—", "–", ":")) or (is_concise_title and not line.endswith(",")):
                 _add_project(line)
 
-    # Fallback: scan entire resume for explicit "Project 1: ..." lines even if no PROJECTS header exists
+    # Fallback 1: scan entire resume for explicit labeled project lines (Project 1:, Major Project:, Mini Project:, etc.)
     if not projects:
         for raw_ln in raw_lines:
             labeled = _PROJECT_LABELED_RE.match(raw_ln.strip())
             if labeled:
                 _add_project(labeled.group(1))
+
+    # Fallback 2: single-line PDF extraction where "PROJECTS Project 1: ..." appears inline
+    if not projects:
+        flat = re.sub(r"\s+", " ", _normalize_extracted_text(text))
+        for m in re.finditer(
+            r"\b(?:(?:major|mini|capstone|final\s+year)\s+)?project\s*(?:#?\d{1,2})?\s*[:\-–—]\s*([^•;\n]{4,120}?)(?=\s+(?:project\s*(?:#?\d{1,2})?\s*[:\-–—]|declaration\b|education\b|skills\b|experience\b|verified\b|performed\b|developed\b|built\b|designed\b|$))",
+            flat,
+            re.IGNORECASE,
+        ):
+            _add_project(m.group(1))
 
     return projects[:12]
 
