@@ -1,0 +1,878 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SmartHire — Classical ML Resume Analyzer &amp; Career Matching</title>
+  <meta
+    name="description"
+    content="SmartHire helps job seekers understand where their resume fits today and what to do next using transparent, traditional machine learning."
+  />
+  <link
+    rel="icon"
+    type="image/svg+xml"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%236366F1'/%3E%3Cstop offset='100%25' stop-color='%237C3AED'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='32' height='32' rx='9' fill='url(%23g)'/%3E%3Cpath d='M16 7L18.4 13.6L25 16L18.4 18.4L16 25L13.6 18.4L7 16L13.6 13.6L16 7Z' fill='%23FFFFFF'/%3E%3C/svg%3E"
+  />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <!-- Animated Ambient Black Background -->
+  <div class="ambient-bg" aria-hidden="true">
+    <div class="ambient-grid"></div>
+    <div class="ambient-orb ambient-orb-1"></div>
+    <div class="ambient-orb ambient-orb-2"></div>
+    <div class="ambient-orb ambient-orb-3"></div>
+    <div class="ambient-beam"></div>
+  </div>
+  <!-- Interactive Cursor Glow & Trailing Ring -->
+  <div class="cursor-glow" id="cursor-glow" aria-hidden="true"></div>
+  <div class="cursor-ring" id="cursor-ring" aria-hidden="true"></div>
+  <div class="scroll-progress-bar" aria-hidden="true"></div>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+
+  <!-- Top Navigation Header (Zero Login) -->
+  <header class="site-header" id="site-header">
+    <div class="container header-inner">
+      <a href="/" class="brand" data-route="/" aria-label="SmartHire Home">
+        <span class="brand-mark brand-mark-check" aria-hidden="true">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="20 6 9 17 4 12"/>
+          </svg>
+        </span>
+        <span class="brand-wordmark">
+          <span class="brand-smart">Smart</span><span class="brand-hire">Hire</span>
+        </span>
+      </a>
+
+      <nav class="desktop-nav" aria-label="Primary navigation">
+        <a href="/" class="nav-link" data-route="/">Home</a>
+        <a href="/analyzer" class="nav-link" data-route="/analyzer">Resume Analyzer</a>
+        <a href="/jobs" class="nav-link nav-link-highlight" data-route="/jobs"><span class="nav-live-dot" aria-hidden="true"></span>Find Jobs</a>
+        <a href="/skill-gap" class="nav-link" data-route="/skill-gap">Skill Gap Analysis</a>
+        <a href="/about" class="nav-link" data-route="/about">About</a>
+      </nav>
+
+      <div class="header-actions">
+        <a href="/analyzer" class="btn btn-dark-pill btn-sm" data-route="/analyzer">
+          Get Started
+          <svg width="15" height="15" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+            <path d="M4.5 10H15.5M15.5 10L11 5.5M15.5 10L11 14.5" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </a>
+      </div>
+
+      <button
+        type="button"
+        class="mobile-menu-toggle"
+        id="mobile-menu-toggle"
+        aria-expanded="false"
+        aria-controls="mobile-menu"
+        aria-label="Toggle navigation menu"
+      >
+        <span class="hamburger-lines" aria-hidden="true">
+          <span></span><span></span><span></span>
+        </span>
+      </button>
+    </div>
+
+    <div class="mobile-menu" id="mobile-menu" hidden>
+      <div class="container mobile-menu-inner">
+        <nav class="mobile-nav-links" aria-label="Mobile navigation">
+          <a href="/" class="mobile-nav-link" data-route="/">Home</a>
+          <a href="/analyzer" class="mobile-nav-link" data-route="/analyzer">Resume Analyzer</a>
+          <a href="/jobs" class="mobile-nav-link mobile-nav-link-highlight" data-route="/jobs"><span class="nav-live-dot" aria-hidden="true"></span>Find Jobs</a>
+          <a href="/skill-gap" class="mobile-nav-link" data-route="/skill-gap">Skill Gap Analysis</a>
+          <a href="/about" class="mobile-nav-link" data-route="/about">About</a>
+        </nav>
+        <div class="mobile-nav-actions">
+          <a href="/analyzer" class="btn btn-violet btn-block" data-route="/analyzer">Get Started &rarr;</a>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Workspace View Container -->
+  <main id="main-content" class="page-main">
+    <!-- ==================== VIEW: HOME ==================== -->
+     <h2>grab your own job roles</h2>
+    <section class="page-view" id="view-home" data-view="/">
+      <!-- Minimal Pure-Black Architectural Grid Hero -->
+      <div class="grid-hero-band home-hero-band home-minimal-hero">
+        <div class="container">
+          <div class="home-minimal-inner">
+            <div class="home-quote-banner" aria-live="polite">
+              <span class="home-quote-kicker">&#10022; Career Inspiration</span>
+              <p class="home-quote-text" id="home-rotating-quote">
+                &ldquo;Your resume is your story &mdash; let data show where it belongs.&rdquo;
+              </p>
+            </div>
+            <div class="eyebrow-badge">
+              <span class="eyebrow-dot" aria-hidden="true"></span>
+              <span>SMART_HIRE &middot; RESUME TO ROLE DISCOVERY</span>
+            </div>
+            <h1 class="page-title-xl home-minimal-title">
+              Upload Your Resume.<br />
+              Discover Your Exact Job<br />
+              Category &amp; Role.
+            </h1>
+            <p class="page-lead home-minimal-lead">
+              Click <strong>Get Started</strong> to enter the upload section, choose <strong>1. PDF</strong>, <strong>2. Word</strong>, or <strong>3. Text</strong>, and click <strong>Analyze Resume</strong> when ready to view your job category plus skills organized into <strong>Technical &amp; Domain Skills</strong> and <strong>Soft Skills</strong>.
+            </p>
+            <div class="home-minimal-cta-row">
+              <a href="/analyzer" class="btn btn-violet btn-lg home-get-started-btn" data-route="/analyzer" id="home-get-started-btn">
+                Get Started
+                <svg width="17" height="17" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                  <path d="M4.5 10H15.5M15.5 10L11 5.5M15.5 10L11 14.5" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </a>
+              <span class="home-minimal-note">3 Formats: PDF &middot; Word &middot; Text &nbsp;|&nbsp; 2 Skill Categories &nbsp;|&nbsp; In-Memory &amp; Private</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== VIEW: RESUME ANALYZER ==================== -->
+    <section class="page-view" id="view-analyzer" data-view="/analyzer" hidden>
+      <div class="grid-hero-band">
+        <div class="container grid-hero-inner">
+          <div class="eyebrow-badge">
+            <span class="eyebrow-dot" aria-hidden="true"></span>
+            <span>RESUME ANALYZER</span>
+          </div>
+          <h1 class="page-title analyzer-hero-title">Upload Your Resume to<br />Find Your Job Category &amp; Role</h1>
+          <p class="page-subtitle">
+            Step 1: Choose <strong>PDF</strong>, <strong>Word</strong>, or <strong>Text</strong>. Step 2: Upload or enter your resume. Step 3: Click <strong>Analyze Resume</strong> to view your job category and 2 skill categories.
+          </p>
+        </div>
+      </div>
+
+      <div class="container page-shell analyzer-body-shell">
+        <div class="analyzer-grid">
+          <!-- Left Card: Upload Resume in 3 Categories -->
+          <div class="surface-card upload-card upload-card-clean">
+            <div class="upload-card-head">
+              <h2 class="card-title">Upload resume</h2>
+              <p class="card-subtitle">Select one of the 3 resume categories below</p>
+            </div>
+
+            <!-- 3 Category Selector Cards -->
+            <div class="upload-cat-grid" role="tablist" aria-label="Resume upload format category">
+              <button type="button" class="upload-cat-card is-active" data-upload-cat="pdf" role="tab" aria-selected="true">
+                <span class="upload-cat-num">1</span>
+                <span class="upload-cat-title">PDF</span>
+                <span class="upload-cat-ext">.pdf file</span>
+              </button>
+              <button type="button" class="upload-cat-card" data-upload-cat="word" role="tab" aria-selected="false">
+                <span class="upload-cat-num">2</span>
+                <span class="upload-cat-title">Word</span>
+                <span class="upload-cat-ext">.docx file</span>
+              </button>
+              <button type="button" class="upload-cat-card" data-upload-cat="text" role="tab" aria-selected="false">
+                <span class="upload-cat-num">3</span>
+                <span class="upload-cat-title">Text</span>
+                <span class="upload-cat-ext">.txt / paste</span>
+              </button>
+            </div>
+
+            <!-- File Upload Dropzone Panel (Active for PDF, Word, and optional .txt in Text mode) -->
+            <div id="input-panel-upload">
+              <div class="dropzone" id="resume-dropzone" tabindex="0" role="button" aria-label="Upload resume file">
+                <input type="file" id="resume-file-input" accept=".pdf" hidden />
+                <div class="dropzone-icon-tile" aria-hidden="true">
+                  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M16 16l-4-4-4 4"/><path d="M12 12v9"/><path d="M20.39 18.39A5 5 0 0 0 18 9h-1.26A8 8 0 1 0 3 16.3"/>
+                  </svg>
+                </div>
+                <p class="dropzone-title" id="dropzone-title">Drop your PDF resume here</p>
+                <p class="dropzone-sub" id="dropzone-sub">Accepts Adobe PDF (.pdf) &middot; up to 5 MB</p>
+                <button type="button" class="btn btn-white-outline btn-sm" id="browse-files-btn">Browse PDF file</button>
+                <div class="format-badges">
+                  <span id="active-format-badge" class="is-active-fmt">PDF</span>
+                </div>
+              </div>
+
+              <div class="selected-file-chip" id="selected-file-chip" hidden>
+                <div class="file-chip-left">
+                  <span class="file-type-badge" id="selected-file-ext">PDF</span>
+                  <div>
+                    <div class="file-chip-name" id="selected-file-name">resume.pdf</div>
+                    <div class="file-chip-meta" id="selected-file-meta">PDF &middot; 0 KB</div>
+                  </div>
+                </div>
+                <button type="button" class="icon-close-btn" id="clear-file-btn" aria-label="Remove selected file">&times;</button>
+              </div>
+            </div>
+
+            <!-- Plain-Text Paste Area (Shown when Category 3: Text is selected) -->
+            <div id="input-panel-paste" hidden>
+              <div class="or-divider"><span>OR PASTE RESUME TEXT</span></div>
+              <div class="field-stack">
+                <label class="field-label" for="paste-resume-textarea">Paste plain-text resume / CV</label>
+                <textarea
+                  id="paste-resume-textarea"
+                  class="textarea-control"
+                  rows="7"
+                  placeholder="Paste your resume text here (skills, projects, experience, education)..."
+                ></textarea>
+              </div>
+            </div>
+
+            <!-- Optional Sample Profile Panel -->
+            <div id="input-panel-sample" hidden>
+              <div class="field-stack">
+                <label class="field-label" for="sample-profile-select">Choose a sample candidate profile</label>
+                <select id="sample-profile-select" class="input-control">
+                  <option value="">Loading samples...</option>
+                </select>
+                <div class="sample-preview-box" id="sample-preview-box"></div>
+              </div>
+            </div>
+
+            <button type="button" class="btn btn-violet btn-block btn-lg" id="analyze-submit-btn" disabled>
+              <span class="btn-spinner" id="analyze-spinner" hidden></span>
+              <span id="analyze-btn-label">Analyze Resume</span>
+            </button>
+            <p class="wait-click-note" id="wait-click-note">
+              Analysis runs <strong>only after you click Analyze Resume</strong>.
+            </p>
+
+            <div class="analyzer-alt-bar">
+              <button type="button" class="btn-link-muted" id="toggle-sample-mode-btn">Try a sample resume instead</button>
+              <select id="analyzer-stage-select" class="select-compact" aria-label="Role Scope">
+                <option value="auto">Auto-Detect Stage</option>
+                <option value="intern">Intern &amp; Entry (0-1 yr)</option>
+                <option value="all">All Experience Levels</option>
+              </select>
+            </div>
+
+            <button type="button" class="btn-link-muted" id="clear-saved-analysis-btn" hidden>
+              Clear saved analysis
+            </button>
+
+            <p class="privacy-footnote">
+              Your file is processed in memory by the SmartHire FastAPI service using your saved TF-IDF vectorizer, LinearSVC classifier, and XGBoost fit model. Uploaded resumes are not stored on the server.
+            </p>
+          </div>
+
+          <!-- Right Panel: Analysis Results Heading Above Soft Card -->
+          <div class="results-col-wrap">
+            <div class="results-heading-row">
+              <h2 class="card-title">Analysis results</h2>
+              <span class="latency-chip" id="analysis-latency-chip" hidden></span>
+            </div>
+
+            <div class="results-shell-card" id="results-shell-card">
+              <!-- Empty State -->
+              <div class="results-empty-state" id="results-empty-state">
+                <div class="scan-icon-tile" aria-hidden="true">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><circle cx="11" cy="11" r="3"/><path d="M16 16l-2.5-2.5"/>
+                  </svg>
+                </div>
+                <h3>No resume uploaded yet</h3>
+                <p>Select <strong>PDF</strong>, <strong>Word</strong>, or <strong>Text</strong> on the left, upload or enter your resume, and click <strong>Analyze Resume</strong> to view your job category and 2 skill categories.</p>
+                <div class="empty-tiles-grid">
+                  <div class="empty-tile">
+                    <span class="tile-icon">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/></svg>
+                    </span>
+                    <span>Job Category &amp; Role</span>
+                  </div>
+                  <div class="empty-tile">
+                    <span class="tile-icon">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/></svg>
+                    </span>
+                    <span>1. Technical &amp; Domain Skills</span>
+                  </div>
+                  <div class="empty-tile">
+                    <span class="tile-icon">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/></svg>
+                    </span>
+                    <span>2. Soft Skills</span>
+                  </div>
+                  <div class="empty-tile">
+                    <span class="tile-icon">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg>
+                    </span>
+                    <span>Matched Job Roles</span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Ready State (file selected before submit) -->
+              <div class="results-empty-state" id="results-ready-state" hidden>
+                <div class="scan-icon-tile" aria-hidden="true">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/>
+                  </svg>
+                </div>
+                <h3>Ready to analyze</h3>
+                <p>Your resume is loaded and waiting. Click <strong>Analyze Resume</strong> to reveal your predicted job category &amp; role, <strong>Technical &amp; Domain Skills</strong>, and <strong>Soft Skills</strong>.</p>
+              </div>
+
+              <!-- Loading State -->
+              <div class="results-loading-state" id="results-loading-state" hidden>
+                <div class="purple-spinner-lg"></div>
+                <h3>Analyzing resume...</h3>
+                <p>Extracting text and running LinearSVC + TF-IDF + K-Means + XGBoost</p>
+              </div>
+
+              <!-- Error / Non-Resume Validation Alert -->
+              <div class="validation-error-panel" id="results-error-state" hidden></div>
+
+              <!-- Populated Analysis Results -->
+              <div id="results-populated-state" hidden></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== VIEW: FIND JOBS ==================== -->
+    <section class="page-view" id="view-jobs" data-view="/jobs" hidden>
+      <div class="container page-shell">
+        <div class="page-header-block">
+          <div class="eyebrow-badge">
+            <span class="eyebrow-dot" aria-hidden="true"></span>
+            <span>FIND JOBS</span>
+          </div>
+          <h1 class="page-title">Discover roles that fit your profile</h1>
+          <p class="page-subtitle">
+            Search by keyword or title, then narrow listings by location, experience and job category.
+          </p>
+        </div>
+
+        <!-- Ranked Resume Context Banner -->
+        <div class="resume-rank-banner" id="jobs-rank-banner" hidden>
+          <div class="rank-banner-left">
+            <span class="rank-banner-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M9 15l2 2 4-4"/>
+              </svg>
+            </span>
+            <div>
+              <div class="rank-banner-title" id="jobs-rank-title">Ranked by TF-IDF cosine similarity</div>
+              <div class="rank-banner-skills" id="jobs-rank-skills"></div>
+            </div>
+          </div>
+          <div class="rank-banner-actions">
+            <button type="button" class="btn btn-white-outline btn-sm" id="toggle-browse-mode-btn">Switch to browse all</button>
+            <a href="/analyzer" class="btn btn-dark-pill btn-sm" data-route="/analyzer">Upload resume</a>
+          </div>
+        </div>
+
+        <!-- Search & 5-Column Filters -->
+        <div class="surface-card filters-card">
+          <div class="search-input-wrap">
+            <svg class="search-icon" width="18" height="18" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+              <circle cx="9" cy="9" r="6" stroke="currentColor" stroke-width="1.8"/><path d="M13.5 13.5L17.5 17.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+            </svg>
+            <input
+              type="search"
+              id="jobs-q-input"
+              class="search-input-lg"
+              placeholder="Search real jobs by skill, company or keyword..."
+              autocomplete="off"
+            />
+          </div>
+
+          <div class="filters-grid-5">
+            <div class="filter-field">
+              <label for="jobs-title-input">JOB TITLE</label>
+              <input type="text" id="jobs-title-input" class="input-control-sm" placeholder="e.g. Data Scientist" />
+            </div>
+            <div class="filter-field">
+              <label for="jobs-location-input">LOCATION</label>
+              <input type="text" id="jobs-location-input" class="input-control-sm" placeholder="All / e.g. Bengaluru" />
+            </div>
+            <div class="filter-field">
+              <label for="jobs-exp-select">EXPERIENCE</label>
+              <select id="jobs-exp-select" class="input-control-sm">
+                <option value="All">All</option>
+                <option value="Fresher">Fresher</option>
+                <option value="0 - 1">0 - 1</option>
+                <option value="1 - 3">1 - 3</option>
+                <option value="2 - 5">2 - 5</option>
+                <option value="Senior (5+ yrs)">Senior (5+ yrs)</option>
+              </select>
+            </div>
+            <div class="filter-field">
+              <label for="jobs-cat-select">JOB CATEGORY</label>
+              <select id="jobs-cat-select" class="input-control-sm">
+                <option value="All">All</option>
+              </select>
+            </div>
+            <div class="filter-field">
+              <label for="jobs-cluster-select">K-MEANS CLUSTER</label>
+              <select id="jobs-cluster-select" class="input-control-sm">
+                <option value="-1">All</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <!-- Results Toolbar -->
+        <div class="jobs-toolbar">
+          <div class="jobs-toolbar-left">
+            <span id="jobs-count-label">Loading jobs...</span>
+            <span class="cosine-pill" id="jobs-mode-pill">CORPUS BROWSE</span>
+          </div>
+          <div class="jobs-toolbar-right">
+            <button type="button" class="saved-toggle-btn" id="jobs-saved-toggle">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/>
+              </svg>
+              <span>Saved (<span id="saved-jobs-count">0</span>)</span>
+            </button>
+            <button type="button" class="btn-link-muted" id="jobs-reset-filters-btn">Reset filters</button>
+          </div>
+        </div>
+
+        <!-- 2-Column Job Cards Grid -->
+        <div class="jobs-grid-2" id="jobs-cards-grid"></div>
+
+        <div class="jobs-load-more-wrap" id="jobs-load-more-wrap" hidden>
+          <button type="button" class="btn btn-white-outline" id="jobs-load-more-btn">Load more postings</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== VIEW: SKILL GAP ANALYSIS ==================== -->
+    <section class="page-view" id="view-skill-gap" data-view="/skill-gap" hidden>
+      <div class="container page-shell">
+        <div class="page-header-block">
+          <div class="eyebrow-badge">
+            <span class="eyebrow-dot" aria-hidden="true"></span>
+            <span>SKILL GAP ANALYSIS</span>
+          </div>
+          <h1 class="page-title">See exactly what stands between you and your next role</h1>
+          <p class="page-subtitle">
+            Choose a target category or specific job posting, add your skills, and compare them against real job requirements.
+          </p>
+        </div>
+
+        <!-- Top 2-Column Skill Gap Workspace -->
+        <div class="skill-gap-top-grid">
+          <!-- Left Column: Compare Against + Your Skills -->
+          <div class="sg-left-col">
+            <div class="surface-card">
+              <div class="card-head-row">
+                <h2 class="card-title-sm">Compare against</h2>
+                <div class="segmented-mini" role="tablist" aria-label="Comparison target type">
+                  <button type="button" class="seg-mini-btn is-active" data-sg-mode="category">Category</button>
+                  <button type="button" class="seg-mini-btn" data-sg-mode="job">Specific job</button>
+                </div>
+              </div>
+
+              <div id="sg-category-picker">
+                <div class="role-pills-wrap" id="sg-role-pills"></div>
+                <div class="sg-custom-search-row">
+                  <input
+                    type="text"
+                    id="sg-custom-role-input"
+                    class="input-control-sm"
+                    placeholder="Or search any role (e.g. Prompt Engineer, Data Analyst, DevOps)..."
+                  />
+                  <button type="button" class="btn btn-dark-solid btn-sm" id="sg-custom-role-btn">Compare</button>
+                </div>
+              </div>
+
+              <div id="sg-job-picker" hidden>
+                <label class="field-label" for="sg-job-select">Select a target posting</label>
+                <select id="sg-job-select" class="input-control"></select>
+              </div>
+            </div>
+
+            <div class="surface-card">
+              <div class="card-head-row">
+                <div class="title-with-count">
+                  <h2 class="card-title-sm">Your skills</h2>
+                  <span class="count-pill" id="sg-skills-count">0</span>
+                </div>
+                <button type="button" class="icon-btn-subtle" id="sg-sync-resume-btn" title="Reload skills from analyzed resume">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
+                  </svg>
+                </button>
+              </div>
+
+              <div class="add-skill-row">
+                <input
+                  type="text"
+                  id="sg-add-skill-input"
+                  class="input-control"
+                  placeholder="Type a skill and press Enter..."
+                />
+                <button type="button" class="btn btn-dark-solid" id="sg-add-skill-btn">+ Add</button>
+              </div>
+
+              <div class="editable-chips-wrap" id="sg-user-skills-chips"></div>
+
+              <div class="quick-add-section">
+                <div class="quick-add-label" id="sg-quick-add-label">QUICK ADD MISSING SKILLS</div>
+                <div class="quick-add-chips" id="sg-quick-add-chips"></div>
+              </div>
+
+              <div class="sg-skills-footer">
+                <button type="button" class="btn-link-muted" id="sg-clear-skills-btn">Clear all skills</button>
+                <p class="sg-prefill-note" id="sg-prefill-note"></p>
+              </div>
+            </div>
+          </div>
+
+          <!-- Right Column: Coverage Card + Matched / Missing Cards -->
+          <div class="sg-right-col">
+            <div class="surface-card coverage-hero-card">
+              <div class="coverage-top">
+                <div>
+                  <span class="micro-kicker">SKILL COVERAGE</span>
+                  <h2 class="coverage-role-title" id="sg-target-title">Data Science</h2>
+                  <p class="coverage-source-note" id="sg-source-note">Aggregated from real job postings</p>
+                </div>
+                <span class="real-skills-pill">
+                  <span class="eyebrow-dot"></span>
+                  REAL JOB SKILLS
+                </span>
+              </div>
+
+              <div class="coverage-pct-row">
+                <strong class="coverage-big-pct" id="sg-coverage-pct">0%</strong>
+                <span>Priority-weighted coverage</span>
+              </div>
+
+              <div class="purple-progress-track">
+                <div class="purple-progress-fill" id="sg-coverage-bar" style="width: 0%;"></div>
+              </div>
+
+              <div class="coverage-stats-3">
+                <div class="cov-stat-box">
+                  <span>Required</span>
+                  <strong id="sg-stat-required">0</strong>
+                </div>
+                <div class="cov-stat-box">
+                  <span>Matched</span>
+                  <strong id="sg-stat-matched">0</strong>
+                </div>
+                <div class="cov-stat-box">
+                  <span>Missing</span>
+                  <strong id="sg-stat-missing">0</strong>
+                </div>
+              </div>
+            </div>
+
+            <div class="matched-missing-grid">
+              <div class="surface-card">
+                <div class="card-head-row">
+                  <div class="title-with-dot">
+                    <span class="dot-green"></span>
+                    <h3 class="card-title-sm">Matched skills</h3>
+                  </div>
+                  <span class="count-pill" id="sg-matched-pill">0</span>
+                </div>
+                <div class="skill-rows-list" id="sg-matched-list"></div>
+              </div>
+
+              <div class="surface-card">
+                <div class="card-head-row">
+                  <div class="title-with-dot">
+                    <span class="dot-amber"></span>
+                    <h3 class="card-title-sm">Missing skills</h3>
+                  </div>
+                  <span class="count-pill" id="sg-missing-pill">0</span>
+                </div>
+                <div class="skill-rows-list" id="sg-missing-list"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Bottom 2-Column Comparison & Learning Priorities -->
+        <div class="skill-gap-bottom-grid">
+          <div class="surface-card">
+            <div class="card-head-row">
+              <h3 class="card-title-sm">Skill comparison</h3>
+              <span class="card-meta-note" id="sg-freq-subtitle">Frequency across real postings</span>
+            </div>
+            <div class="comparison-bars-list" id="sg-comparison-bars"></div>
+            <div class="comparison-legend">
+              <span><i class="legend-dot-purple"></i> Job posting frequency</span>
+              <span><i class="legend-dot-slate"></i> You</span>
+            </div>
+          </div>
+
+          <div class="surface-card">
+            <div class="card-head-row">
+              <h3 class="card-title-sm">Recommended learning priorities</h3>
+            </div>
+            <div class="priorities-list" id="sg-learning-priorities"></div>
+          </div>
+        </div>
+
+        <!-- Deterministic Career Mentor Card -->
+        <div class="surface-card mentor-card">
+          <div class="card-head-row">
+            <div>
+              <h3 class="card-title-sm">Deterministic Career Mentor</h3>
+              <p class="card-meta-note">Rule-based Q&amp;A grounded in your ML classification, cluster benchmark, and job corpus (zero LLMs).</p>
+            </div>
+          </div>
+          <div class="mentor-presets">
+            <button type="button" class="role-pill" data-mentor-q="What skills am I missing?">What skills am I missing?</button>
+            <button type="button" class="role-pill" data-mentor-q="Which job family fits me best?">Which job family fits me best?</button>
+            <button type="button" class="role-pill" data-mentor-q="What skills am I missing for Data Analyst?">Missing skills for Data Analyst?</button>
+          </div>
+          <div class="add-skill-row">
+            <input type="text" id="mentor-question-input" class="input-control" placeholder="Ask a question (e.g. What skills am I missing for Python Developer?)" />
+            <button type="button" class="btn btn-violet" id="mentor-ask-btn">Ask Mentor</button>
+          </div>
+          <div class="mentor-answer-box" id="mentor-answer-box" hidden></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== VIEW: ABOUT & CLUSTER MAP ==================== -->
+    <section class="page-view" id="view-about" data-view="/about" hidden>
+      <div class="container page-shell">
+        <div class="page-header-block">
+          <div class="eyebrow-badge">
+            <span class="eyebrow-dot" aria-hidden="true"></span>
+            <span>ABOUT SMARTHIRE</span>
+          </div>
+          <h1 class="page-title">Making Career Discovery Smarter</h1>
+          <p class="page-subtitle">
+            SmartHire helps job seekers understand where their resume fits today and what to do next &mdash; using transparent, traditional machine learning rather than generative AI.
+          </p>
+        </div>
+
+        <!-- Pipeline Bar -->
+        <div class="surface-card pipeline-strip-card">
+          <span class="micro-kicker">THE PIPELINE</span>
+          <div class="pipeline-flow-row">
+            <div class="pipe-node">Resume upload</div>
+            <span class="pipe-arrow">&rarr;</span>
+            <div class="pipe-node">Text extraction</div>
+            <span class="pipe-arrow">&rarr;</span>
+            <div class="pipe-node">TF-IDF vectors</div>
+            <span class="pipe-arrow">&rarr;</span>
+            <div class="pipe-node">LinearSVC &amp; XGBoost</div>
+            <span class="pipe-arrow">&rarr;</span>
+            <div class="pipe-node">Cosine ranking</div>
+            <span class="pipe-arrow">&rarr;</span>
+            <div class="pipe-node">Guidance</div>
+          </div>
+        </div>
+
+        <!-- 2x2 Method Cards -->
+        <div class="methods-grid-2">
+          <article class="surface-card method-card">
+            <div class="method-head">
+              <span class="method-icon-box">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/></svg>
+              </span>
+              <span class="method-tech-tag">TF-IDF &middot; LinearSVC</span>
+            </div>
+            <h3>Resume classification</h3>
+            <p>Resume text is cleaned and converted into 25,000 TF-IDF features that capture how important each term is. A calibrated LinearSVC classifier predicts your professional category across 24 tracks.</p>
+          </article>
+
+          <article class="surface-card method-card">
+            <div class="method-head">
+              <span class="method-icon-box">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
+              </span>
+              <span class="method-tech-tag">Cosine similarity &middot; XGBoost</span>
+            </div>
+            <h3>Content-based job recommendation</h3>
+            <p>Jobs and resumes share a 30,000-feature TF-IDF vector space. Cosine similarity blends with skill overlap and experience compatibility, then XGBoost scores shortlist fit across 12 pairwise features.</p>
+          </article>
+
+          <article class="surface-card method-card">
+            <div class="method-head">
+              <span class="method-icon-box">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+              </span>
+              <span class="method-tech-tag">Skill extraction &middot; Set comparison</span>
+            </div>
+            <h3>Skill gap identification</h3>
+            <p>Skills found in a resume are compared with the skills required by a target role or cluster benchmark, separating matched competencies from priority missing skills weighted by real posting frequency.</p>
+          </article>
+
+          <article class="surface-card method-card">
+            <div class="method-head">
+              <span class="method-icon-box">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="6" cy="6" r="3"/><circle cx="18" cy="18" r="3"/><circle cx="18" cy="6" r="3"/><path d="M8.6 7.5l6.8 9"/></svg>
+              </span>
+              <span class="method-tech-tag">K-Means clustering &middot; TruncatedSVD</span>
+            </div>
+            <h3>Career guidance</h3>
+            <p>TruncatedSVD(50) + K-Means groups similar job roles into distinct clusters, revealing adjacent career paths and helping prioritize which missing skills unlock the most opportunities.</p>
+          </article>
+        </div>
+
+        <!-- Dark CTA Banner -->
+        <div class="dark-cta-banner">
+          <div>
+            <h3>Why traditional machine learning?</h3>
+            <p>Classical models built with Python and scikit-learn are fast, inexpensive to run and easy to explain. Every prediction can be traced back to the words and skills in a resume &mdash; no generated text, no invented answers.</p>
+          </div>
+          <a href="/analyzer" class="btn btn-violet btn-lg" data-route="/analyzer">Try the analyzer &rarr;</a>
+        </div>
+
+        <!-- Live K-Means Clustering Section -->
+        <div class="cluster-map-section" id="cluster-map">
+          <div class="cluster-section-header">
+            <div>
+              <span class="micro-kicker-purple">LIVE K-MEANS CLUSTERING</span>
+              <h2 class="section-heading-lg">Job Market Cluster Map</h2>
+              <p class="page-subtitle-sm">
+                Unsupervised K-Means clustering computed directly over TF-IDF vectors of real job postings, with k selected by cosine silhouette score and projected to 2D via TruncatedSVD.
+              </p>
+            </div>
+            <span class="real-skills-pill">
+              <span class="eyebrow-dot"></span>
+              COMPUTED BY SCIKIT-LEARN
+            </span>
+          </div>
+
+          <div class="cluster-kpis-4">
+            <div class="surface-card kpi-mini-card">
+              <span>SELECTED K</span>
+              <strong id="cluster-kpi-k">16</strong>
+            </div>
+            <div class="surface-card kpi-mini-card">
+              <span>SILHOUETTE SCORE</span>
+              <strong id="cluster-kpi-sil">0.1654</strong>
+            </div>
+            <div class="surface-card kpi-mini-card">
+              <span>JOBS CLUSTERED</span>
+              <strong id="cluster-kpi-jobs">24,918</strong>
+            </div>
+            <div class="surface-card kpi-mini-card">
+              <span>TF-IDF FEATURES</span>
+              <strong id="cluster-kpi-feat">30,000</strong>
+            </div>
+          </div>
+
+          <div class="cluster-charts-grid">
+            <div class="surface-card">
+              <div class="card-head-row">
+                <h3 class="card-title-sm">2D TruncatedSVD projection</h3>
+                <button type="button" class="btn-link-muted" id="clear-cluster-highlight-btn" hidden>Reset highlight</button>
+              </div>
+              <div class="svd-plot-wrap" id="svd-scatter-wrap">
+                <svg id="svd-scatter-svg" viewBox="0 0 640 340" role="img" aria-label="2D TruncatedSVD cluster projection"></svg>
+                <div class="scatter-tooltip" id="scatter-tooltip" hidden></div>
+              </div>
+              <p class="chart-caption">Each point represents a real job posting projected from 30,000 TF-IDF dimensions into 2D. Click any cluster card below to highlight it.</p>
+            </div>
+
+            <div class="surface-card">
+              <div class="card-head-row">
+                <h3 class="card-title-sm">Silhouette score by cluster count (k)</h3>
+              </div>
+              <div class="silhouette-bars-list" id="silhouette-bars-list"></div>
+              <p class="chart-caption">High-dimensional sparse TF-IDF text typically exhibits modest cosine silhouette scores (0.04&ndash;0.20). The highest score selects k cleanly from real job data without manual tuning.</p>
+            </div>
+          </div>
+
+          <!-- Cluster Cards Grid -->
+          <div class="clusters-grid-3" id="clusters-cards-grid"></div>
+
+          <!-- Dataset Provenance Card -->
+          <div class="surface-card provenance-card">
+            <div class="title-with-dot">
+              <span class="eyebrow-dot"></span>
+              <h3 class="card-title-sm">Dataset provenance &amp; known limitations</h3>
+            </div>
+            <ul class="provenance-list">
+              <li>Resume classifier loaded directly from <code>models/classifier.pkl</code> (24 career categories; calibrated LinearSVC selected by weighted ROC-AUC 0.9771).</li>
+              <li>Unified jobs corpus contains 24,918 real job postings merged across Naukri, Job Description Dataset, and curated Kaggle Job Descriptions.</li>
+              <li>Shortlisting fit predictor (XGBoost) evaluates 12 pairwise overlap, experience, education, and cosine features (ROC-AUC 0.9915).</li>
+              <li>Job postings are historical snapshots, not a live scraping feed, and scanned image-only PDFs are not supported without embedded text.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Global Footer -->
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-top-grid">
+        <div class="footer-brand-col">
+          <a href="/" class="brand" data-route="/">
+            <span class="brand-mark brand-mark-sm" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+                <path d="M12 3L14.3 9.7L21 12L14.3 14.3L12 21L9.7 14.3L3 12L9.7 9.7L12 3Z" fill="#FFFFFF"/>
+              </svg>
+            </span>
+            <span class="brand-wordmark">
+              <span class="brand-smart">Smart</span><span class="brand-hire">Hire</span>
+            </span>
+          </a>
+          <p class="footer-tagline">
+            Resume-to-job matching and career guidance powered by classical machine learning &mdash; TF-IDF, LinearSVC, XGBoost, cosine similarity and K-Means.
+          </p>
+        </div>
+
+        <div class="footer-links-col">
+          <h4>PRODUCT</h4>
+          <ul>
+            <li><a href="/analyzer" data-route="/analyzer">Resume Analyzer</a></li>
+            <li><a href="/jobs" class="footer-link-highlight" data-route="/jobs">Find Jobs</a></li>
+            <li><a href="/skill-gap" data-route="/skill-gap">Skill Gap Analysis</a></li>
+          </ul>
+        </div>
+
+        <div class="footer-links-col">
+          <h4>PLATFORM</h4>
+          <ul>
+            <li><a href="/about" data-route="/about">How it works</a></li>
+            <li><a href="/about" data-route="/about">ML methods</a></li>
+            <li><a href="/about#cluster-map" data-route="/about" data-scroll="cluster-map">Cluster map</a></li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="footer-bottom-bar">
+        <span>&copy; <span id="footer-year">2026</span> SmartHire. Classical ML Career Platform.</span>
+        <span>Built for resume classification, job matching and skill gap analysis.</span>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Job Details Modal -->
+  <div class="modal-backdrop" id="job-detail-modal" hidden>
+    <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="job-modal-title" tabindex="-1">
+      <div class="modal-head">
+        <div>
+          <span class="cosine-pill" id="job-modal-badge">Job Details</span>
+          <h3 id="job-modal-title">Role Title</h3>
+          <p class="modal-company" id="job-modal-company"></p>
+        </div>
+        <button type="button" class="icon-close-btn" id="job-modal-close" aria-label="Close modal">&times;</button>
+      </div>
+      <div class="modal-body" id="job-modal-body"></div>
+    </div>
+  </div>
+
+  <!-- Toast Banner -->
+  <div class="toast-region" aria-live="polite" aria-atomic="true">
+    <div class="toast" id="app-toast" hidden>
+      <span class="eyebrow-dot" aria-hidden="true"></span>
+      <span id="app-toast-msg"></span>
+    </div>
+  </div>
+
+  <script src="/content.js" defer></script>
+  <script src="/app.js" defer></script>
+</body>
+</html>

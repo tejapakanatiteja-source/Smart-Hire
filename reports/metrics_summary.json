@@ -1,0 +1,302 @@
+{
+  "dataset": {
+    "clean_resumes": 2481,
+    "resume_categories": 24,
+    "clean_jobs": 24918,
+    "sources": {
+      "Naukri": 22000,
+      "Kaggle Job Descriptions": 1880,
+      "Job Description Dataset": 1038
+    }
+  },
+  "classifier": {
+    "best_model": "LinearSVC_Calibrated",
+    "train_size": 1984,
+    "test_size": 497,
+    "comparison": [
+      {
+        "model": "LogisticRegression",
+        "accuracy": 0.672,
+        "macro_precision": 0.6772,
+        "macro_recall": 0.6304,
+        "macro_f1": 0.6235,
+        "weighted_f1": 0.6557,
+        "weighted_roc_auc": 0.965
+      },
+      {
+        "model": "LinearSVC_Calibrated",
+        "accuracy": 0.7042,
+        "macro_precision": 0.6993,
+        "macro_recall": 0.6619,
+        "macro_f1": 0.6624,
+        "weighted_f1": 0.6961,
+        "weighted_roc_auc": 0.9771
+      },
+      {
+        "model": "RandomForest",
+        "accuracy": 0.7384,
+        "macro_precision": 0.7486,
+        "macro_recall": 0.6913,
+        "macro_f1": 0.6842,
+        "weighted_f1": 0.7214,
+        "weighted_roc_auc": 0.9767
+      }
+    ]
+  },
+  "recommender": {
+    "n_jobs": 24918,
+    "n_features": 30000,
+    "vectorizer_path": "C:\\Users\\TEJA\\OneDrive\\Desktop\\smart_hire___project\\models\\tfidf_vectorizer.pkl",
+    "bundle_path": "C:\\Users\\TEJA\\OneDrive\\Desktop\\smart_hire___project\\models\\recommender_bundle.pkl",
+    "evaluated_resumes": 120,
+    "precision_at_k": {
+      "P@5": 0.3367,
+      "P@10": 0.3217
+    }
+  },
+  "clustering": {
+    "chosen_k": 16,
+    "final_silhouette": 0.1598,
+    "k_eval": [
+      {
+        "k": 6,
+        "inertia": 14763.0,
+        "silhouette": 0.0945
+      },
+      {
+        "k": 8,
+        "inertia": 13835.03,
+        "silhouette": 0.1212
+      },
+      {
+        "k": 10,
+        "inertia": 13018.45,
+        "silhouette": 0.1433
+      },
+      {
+        "k": 12,
+        "inertia": 12381.56,
+        "silhouette": 0.1542
+      },
+      {
+        "k": 14,
+        "inertia": 11755.81,
+        "silhouette": 0.1636
+      },
+      {
+        "k": 16,
+        "inertia": 11274.58,
+        "silhouette": 0.164
+      }
+    ],
+    "topics": [
+      {
+        "topic_id": 0,
+        "top_terms": [
+          "software",
+          "programming",
+          "application",
+          "application programming",
+          "software application",
+          "software software",
+          "software services",
+          "developer",
+          "services",
+          "design"
+        ]
+      },
+      {
+        "topic_id": 1,
+        "top_terms": [
+          "teaching",
+          "pay",
+          "rs",
+          "professor",
+          "pay band",
+          "band",
+          "academic",
+          "rs academic",
+          "technology bombay",
+          "academic grade"
+        ]
+      },
+      {
+        "topic_id": 2,
+        "top_terms": [
+          "sales",
+          "business development",
+          "retail",
+          "business",
+          "area sales",
+          "marketing",
+          "sales retail",
+          "manager",
+          "development",
+          "retail business"
+        ]
+      },
+      {
+        "topic_id": 3,
+        "top_terms": [
+          "ites",
+          "bpo",
+          "ites bpo",
+          "bpo centre",
+          "voice",
+          "centre ites",
+          "centre",
+          "customer service",
+          "associate",
+          "customer"
+        ]
+      },
+      {
+        "topic_id": 4,
+        "top_terms": [
+          "management",
+          "data",
+          "skills",
+          "team",
+          "ability",
+          "work",
+          "support",
+          "project",
+          "analysis",
+          "technical"
+        ]
+      },
+      {
+        "topic_id": 5,
+        "top_terms": [
+          "production",
+          "manufacturing",
+          "auto",
+          "engineering",
+          "production manufacturing",
+          "manufacturing maintenance",
+          "doctorate",
+          "automobile",
+          "engineer",
+          "auto components"
+        ]
+      },
+      {
+        "topic_id": 6,
+        "top_terms": [
+          "teaching",
+          "rs",
+          "agp",
+          "agp rs",
+          "rs agp",
+          "professor",
+          "education teaching",
+          "teaching training",
+          "pb rs",
+          "pay"
+        ]
+      },
+      {
+        "topic_id": 7,
+        "top_terms": [
+          "banking",
+          "financial services",
+          "financial",
+          "broking",
+          "banking financial",
+          "services broking",
+          "industry banking",
+          "broking send",
+          "broking functional",
+          "services banking"
+        ]
+      },
+      {
+        "topic_id": 8,
+        "top_terms": [
+          "recruitment",
+          "hr",
+          "hr recruitment",
+          "ir",
+          "ir role",
+          "staffing",
+          "recruitment staffing",
+          "recruitment administration",
+          "administration ir",
+          "area hr"
+        ]
+      },
+      {
+        "topic_id": 9,
+        "top_terms": [
+          "accounts",
+          "finance",
+          "tax",
+          "audit",
+          "accounting",
+          "audit role",
+          "accounts finance",
+          "secretary",
+          "company secretary",
+          "finance tax"
+        ]
+      }
+    ]
+  },
+  "fit_predictor": {
+    "best_model": "XGBoost",
+    "total_pairs": 5340,
+    "positive_rate": 0.4007,
+    "train_size": 4270,
+    "test_size": 1070,
+    "comparison": [
+      {
+        "model": "LogisticRegression",
+        "accuracy": 0.886,
+        "precision": 0.8263,
+        "recall": 0.907,
+        "f1_score": 0.8647,
+        "roc_auc": 0.9474
+      },
+      {
+        "model": "RandomForest",
+        "accuracy": 0.9598,
+        "precision": 0.9143,
+        "recall": 0.993,
+        "f1_score": 0.9521,
+        "roc_auc": 0.9862
+      },
+      {
+        "model": "XGBoost",
+        "accuracy": 0.9579,
+        "precision": 0.9385,
+        "recall": 0.9581,
+        "f1_score": 0.9482,
+        "roc_auc": 0.9898
+      }
+    ],
+    "feature_importances": {
+      "tfidf_cosine_sim": 0.0697,
+      "skill_coverage": 0.4298,
+      "skill_jaccard": 0.0426,
+      "matched_skill_count": 0.0383,
+      "missing_skill_count": 0.0181,
+      "resume_skill_count": 0.0118,
+      "job_skill_count": 0.0119,
+      "experience_match": 0.3098,
+      "experience_diff": 0.0359,
+      "education_match": 0.0099,
+      "title_token_overlap": 0.0109,
+      "resume_length_norm": 0.0113
+    }
+  },
+  "figures": {
+    "resume_categories": "C:\\Users\\TEJA\\OneDrive\\Desktop\\smart_hire___project\\reports\\figures\\01_resume_categories.png",
+    "top_job_skills": "C:\\Users\\TEJA\\OneDrive\\Desktop\\smart_hire___project\\reports\\figures\\02_top_job_skills.png",
+    "classifier_comparison": "C:\\Users\\TEJA\\OneDrive\\Desktop\\smart_hire___project\\reports\\figures\\03_classifier_comparison.png",
+    "classifier_confusion_matrix": "C:\\Users\\TEJA\\OneDrive\\Desktop\\smart_hire___project\\reports\\figures\\04_classifier_confusion_matrix.png",
+    "clustering_elbow_silhouette": "C:\\Users\\TEJA\\OneDrive\\Desktop\\smart_hire___project\\reports\\figures\\05_clustering_elbow_silhouette.png",
+    "job_clusters_pca": "C:\\Users\\TEJA\\OneDrive\\Desktop\\smart_hire___project\\reports\\figures\\06_job_clusters_pca.png",
+    "fit_predictor_comparison": "C:\\Users\\TEJA\\OneDrive\\Desktop\\smart_hire___project\\reports\\figures\\07_fit_predictor_comparison.png",
+    "system_architecture": "C:\\Users\\TEJA\\OneDrive\\Desktop\\smart_hire___project\\reports\\figures\\08_system_architecture.png"
+  }
+}

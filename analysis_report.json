@@ -1,0 +1,64 @@
+{
+  "uploaded_files": {
+    "resume_zip": "archive (2).zip",
+    "naukri_zip": "archive (3).zip",
+    "job_description_zip": "archive (4).zip"
+  },
+  "raw_counts": {
+    "resumes": 2484,
+    "naukri_jobs": 22000,
+    "job_descriptions": 1068
+  },
+  "clean_counts": {
+    "resumes": 2482,
+    "naukri_jobs": 22000,
+    "job_descriptions": 1038,
+    "combined_jobs": 23033
+  },
+  "removed_duplicates": {
+    "resumes": 2,
+    "naukri_jobs": 0,
+    "job_descriptions_by_JobID": 30
+  },
+  "resume_categories": {
+    "INFORMATION-TECHNOLOGY": 120,
+    "BUSINESS-DEVELOPMENT": 120,
+    "ADVOCATE": 118,
+    "CHEF": 118,
+    "ENGINEERING": 118,
+    "ACCOUNTANT": 118,
+    "FINANCE": 117,
+    "FITNESS": 117,
+    "SALES": 116,
+    "AVIATION": 116,
+    "BANKING": 115,
+    "HEALTHCARE": 115,
+    "CONSULTANT": 115,
+    "CONSTRUCTION": 112,
+    "PUBLIC-RELATIONS": 111,
+    "HR": 110,
+    "DESIGNER": 107,
+    "ARTS": 103,
+    "TEACHER": 102,
+    "APPAREL": 97,
+    "DIGITAL-MEDIA": 96,
+    "AGRICULTURE": 63,
+    "AUTOMOBILE": 36,
+    "BPO": 22
+  },
+  "resume_model": {
+    "algorithm": "TF-IDF (unigrams + bigrams) + Logistic Regression",
+    "train_rows": 1985,
+    "test_rows": 497,
+    "accuracy": 0.6680080482897385,
+    "macro_f1": 0.620801683984539,
+    "weighted_f1": 0.6515438066016079
+  },
+  "important_data_notes": [
+    "Naukri 'skills' column has only 45 unique values and appears to contain broad functional-area labels (e.g. ITES, Marketing), not detailed skill lists.",
+    "The Job Description dataset has repeated JobID values; kept the first record for each JobID.",
+    "Resume category classifier predicts one of the 24 labels in the supplied Resume dataset; it does not directly predict job fit.",
+    "The two job datasets have different schemas; combined_jobs_master.csv standardizes common fields and retains source provenance.",
+    "The classifier is a baseline model; evaluate on fresh, representative resumes before deployment."
+  ]
+}

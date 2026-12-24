@@ -1,0 +1,45 @@
+# Byte-compiled / Python caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.ipynb_checkpoints/
+
+# Virtual environments
+venv/
+.venv/
+env/
+
+# Data & saved model binaries
+data/*
+*.pkl
+*.joblib
+*.npz
+*.csv
+*.parquet
+
+# Keep structure placeholders
+!data/raw/
+data/raw/*
+!data/raw/.gitkeep
+!data/interim/
+data/interim/*
+!data/interim/.gitkeep
+!data/processed/
+data/processed/*
+!data/processed/.gitkeep
+
+# Keep compressed runtime corpus & trained models required for Streamlit Cloud deployment
+!data/processed/jobs_corpus.csv.gz
+!models/
+!models/classifier.pkl
+!models/clustering_bundle.pkl
+!models/fit_predictor.pkl
+!models/recommender_bundle.pkl
+!models/tfidf_vectorizer.pkl
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
