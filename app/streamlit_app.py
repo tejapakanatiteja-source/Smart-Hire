@@ -1742,13 +1742,39 @@ def _build_markdown_report(resume_label: str, analysis: dict, role_scope: str) -
         "## Detected Skills",
         f"- **Technical:** {', '.join(profile['technical_skills']) or 'None'}",
         f"- **Soft:** {', '.join(profile['soft_skills']) or 'None'}",
-        f"- **Projects Extracted:** {'; '.join(profile.get('projects', [])) or 'None'}",
+        "",
+        "## Extracted Projects",
+    ]
+    _proj_details = profile.get("project_details", [])
+    if _proj_details:
+        for _pi, _pd in enumerate(_proj_details, start=1):
+            _meta_bits = []
+            if _pd.get("domain"):
+                _meta_bits.append(f"Domain: {_pd['domain']}")
+            if _pd.get("duration"):
+                _meta_bits.append(f"Duration: {_pd['duration']}")
+            if _pd.get("client"):
+                _meta_bits.append(f"Client: {_pd['client']}")
+            lines.append(f"### {_pi}. {_pd.get('title', 'Project')}")
+            if _meta_bits:
+                lines.append(f"- {' | '.join(_meta_bits)}")
+            if _pd.get("skills"):
+                lines.append(f"- **Verified Skills:** {', '.join(_pd['skills'])}")
+            if _pd.get("metrics"):
+                lines.append(f"- **Metrics:** {', '.join(_pd['metrics'])}")
+            if _pd.get("highlights"):
+                lines.append("- **Key Responsibilities:**")
+                for _hl in _pd["highlights"]:
+                    lines.append(f"  - {_hl}")
+    else:
+        lines.append(f"- {'; '.join(profile.get('projects', [])) or 'No dedicated projects section detected.'}")
+    lines.extend([
         "",
         "## Priority Missing Skills",
         f"- {', '.join(gap['missing_skills']) or 'No critical gaps detected'}",
         "",
         "## Top Recommended Roles",
-    ]
+    ])
     for i, r in enumerate(recs, start=1):
         lines.append(
             f"{i}. **{r['Title']}** — {r['Company']} ({r['Location']}) | "
@@ -2385,11 +2411,96 @@ def _render_resume_analyzer_page(engine: SmartHireRealtimeEngine) -> None:
                 unsafe_allow_html=True,
             )
 
-        # Category 3: Projects Extracted
+        # Category 3: Rich Structured Projects Extracted (portfolio-ready cards)
+        project_details = profile.get("project_details", [])
         projects_list = profile.get("projects", [])
-        chips_projects = "".join(
-            f"<span class='skill-chip chip-project'>📁 {html.escape(str(p))}</span>" for p in projects_list
-        ) or "<span style='font-size:0.8rem;color:#94a3b8;'>No dedicated projects section detected in this resume.</span>"
+        proj_cards_html = ""
+        portfolio_rows_html = ""
+        if project_details:
+            card_chunks = []
+            summary_chunks = []
+            for p_idx, p in enumerate(project_details, start=1):
+                p_title = html.escape(str(p.get("title", "Project")))
+                p_domain = html.escape(str(p.get("domain", "Software / Engineering")))
+                p_dur = str(p.get("duration", "") or "").strip()
+                p_client = str(p.get("client", "") or "").strip()
+                p_summary = html.escape(str(p.get("summary", "") or ""))
+                p_skills = p.get("skills", []) or []
+                p_metrics = p.get("metrics", []) or []
+                p_highlights = p.get("highlights", []) or []
+                p_resp_cnt = int(p.get("responsibility_count", len(p_highlights)))
+
+                meta_items = []
+                if p_dur:
+                    meta_items.append(f"⏳ {html.escape(p_dur)}")
+                if p_client:
+                    meta_items.append(f"🏢 Client: <b style='color:#e2e8f0;'>{html.escape(p_client)}</b>")
+                if p_resp_cnt:
+                    meta_items.append(f"📋 {p_resp_cnt} {'highlight' if p_resp_cnt == 1 else 'highlights'}")
+                if p_metrics:
+                    meta_items.append(f"📊 <b style='color:#6ee7b7;'>{html.escape(', '.join(p_metrics))}</b>")
+                meta_html = " &nbsp;&middot;&nbsp; ".join(meta_items)
+
+                skill_chips = "".join(
+                    f"<span class='skill-chip chip-project' style='font-size:0.72rem;padding:0.16rem 0.52rem;'>{html.escape(str(s))}</span>"
+                    for s in p_skills[:14]
+                )
+                extra_sk_note = (
+                    f"<span style='font-size:0.72rem;color:#7dd3fc;align-self:center;'>+{len(p_skills) - 14} more</span>"
+                    if len(p_skills) > 14
+                    else ""
+                )
+                bullets_li = "".join(
+                    f"<li style='margin:0.22rem 0;color:#cbd5e1;font-size:0.8rem;line-height:1.45;'>{html.escape(str(b))}</li>"
+                    for b in p_highlights
+                )
+                bullets_block = (
+                    f"<details style='margin-top:0.55rem;' {'open' if p_idx == 1 and len(p_highlights) <= 10 else ''}>"
+                    f"<summary style='cursor:pointer;color:#7dd3fc;font-size:0.78rem;font-weight:600;'>"
+                    f"Key Responsibilities &amp; Details ({p_resp_cnt})</summary>"
+                    f"<ul style='margin:0.45rem 0 0.1rem 1.1rem;padding:0;'>{bullets_li}</ul>"
+                    f"</details>"
+                    if bullets_li
+                    else ""
+                )
+                card_chunks.append(
+                    f"<div style='background:#0f1420;border:1px solid rgba(56,189,248,0.28);border-radius:12px;"
+                    f"padding:0.85rem 1rem;margin-top:0.6rem;'>"
+                    f"<div style='display:flex;justify-content:space-between;align-items:flex-start;gap:0.6rem;flex-wrap:wrap;'>"
+                    f"<div style='font-size:0.95rem;font-weight:700;color:#ffffff;'>"
+                    f"<span style='color:#38bdf8;margin-right:0.35rem;'>#{p_idx}</span>{p_title}</div>"
+                    f"<span style='background:rgba(14,165,233,0.2);border:1px solid rgba(56,189,248,0.45);"
+                    f"color:#bae6fd;border-radius:999px;padding:0.12rem 0.6rem;font-size:0.72rem;font-weight:700;'>"
+                    f"{p_domain}</span></div>"
+                    + (f"<div style='font-size:0.76rem;color:#94a3b8;margin-top:0.3rem;'>{meta_html}</div>" if meta_html else "")
+                    + f"<div style='font-size:0.8rem;color:#cbd5e1;margin-top:0.4rem;line-height:1.45;'>{p_summary}</div>"
+                    + (f"<div class='chip-wrap' style='margin:0.5rem 0 0 0;gap:0.32rem;'>{skill_chips}{extra_sk_note}</div>" if skill_chips else "")
+                    + bullets_block
+                    + "</div>"
+                )
+                top5_txt = " &middot; ".join(html.escape(str(s)) for s in p_skills[:6])
+                summary_chunks.append(
+                    f"<div style='font-size:0.77rem;color:#e2e8f0;margin-top:0.22rem;'>"
+                    f"<b style='color:#7dd3fc;'>{p_title}</b> &mdash; {p_domain}"
+                    + (f" <span style='color:#94a3b8;'>({top5_txt})</span>" if top5_txt else "")
+                    + "</div>"
+                )
+            proj_cards_html = "".join(card_chunks)
+            portfolio_rows_html = (
+                "<div style='margin-top:0.75rem;padding:0.65rem 0.85rem;border-radius:10px;"
+                "background:rgba(15,23,42,0.75);border:1px dashed rgba(56,189,248,0.38);'>"
+                "<div style='font-size:0.7rem;font-weight:700;letter-spacing:0.06em;color:#38bdf8;'>"
+                "PORTFOLIO SUMMARY (VERIFIED SKILLS ONLY &mdash; ZERO HALLUCINATION)</div>"
+                + "".join(summary_chunks)
+                + "</div>"
+            )
+        elif projects_list:
+            proj_cards_html = "<div class='chip-wrap' style='margin:0;'>" + "".join(
+                f"<span class='skill-chip chip-project'>📁 {html.escape(str(p))}</span>" for p in projects_list
+            ) + "</div>"
+        else:
+            proj_cards_html = "<span style='font-size:0.8rem;color:#94a3b8;'>No dedicated projects section detected in this resume.</span>"
+
         st.markdown(
             f"""
             <div class="sh-skill-cat-card sh-skill-cat-projects" style="margin-top:0.75rem;">
@@ -2398,9 +2509,10 @@ def _render_resume_analyzer_page(engine: SmartHireRealtimeEngine) -> None:
                         <span class="sh-skill-cat-num is-projects">3</span>
                         <span>Projects Extracted</span>
                     </div>
-                    <span class="sh-skill-cat-count is-projects">{len(projects_list)}</span>
+                    <span class="sh-skill-cat-count is-projects">{len(project_details) or len(projects_list)}</span>
                 </div>
-                <div class="chip-wrap" style="margin:0;">{chips_projects}</div>
+                {proj_cards_html}
+                {portfolio_rows_html}
             </div>
             """,
             unsafe_allow_html=True,

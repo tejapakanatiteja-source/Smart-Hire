@@ -1023,43 +1023,167 @@ _ACTION_VERB_START_RE = re.compile(
 _BULLET_LINE_RE = re.compile(r"^\s*[•▪▸►◆◇●○\-\*\u2022\u25aa\u25b8\u25ba]\s+")
 
 
-def extract_projects(text: str) -> List[str]:
-    """Extract concise, deduplicated project titles from any resume/CV format."""
+_PROJECT_DURATION_RE = re.compile(
+    r"\(\s*((?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+)?(?:19|20)\d{2}\s*(?:-|–|—|to)\s*(?:present|current|now|ongoing|(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+)?(?:19|20)\d{2}))\s*\)",
+    re.IGNORECASE,
+)
+_PROJECT_CLIENT_RE = re.compile(r"\b(?:client|company|organization|org)\s*:\s*([^|•\n]+)", re.IGNORECASE)
+_PROJECT_METRIC_RE = re.compile(
+    r"(?<!\w)(\d{1,3}(?:,\d{3})*(?:\.\d+)?\s*(?:%|x\b|k\b\+?|ms\b|rps\b|tps\b|records\b|users\b|requests\b|accuracy\b|uptime\b|latency\b|hours\b|days\b))",
+    re.IGNORECASE,
+)
+_PROJECT_EXTRA_TAGS: List[Tuple[str, re.Pattern]] = [
+    ("AVRCP", re.compile(r"\bavrcp\b", re.IGNORECASE)),
+    ("A2DP", re.compile(r"\ba2dp\b", re.IGNORECASE)),
+    ("HFP", re.compile(r"\bhfp\b", re.IGNORECASE)),
+    ("PBAP", re.compile(r"\bpbap\b", re.IGNORECASE)),
+    ("MAP", re.compile(r"\bmap\s+profiles?\b|\b,\s*map\b", re.IGNORECASE)),
+    ("GAP", re.compile(r"\bgap\b")),
+    ("Wi-Fi", re.compile(r"\bwi[\s\-]?fi\b", re.IGNORECASE)),
+    ("USB", re.compile(r"\busb\b", re.IGNORECASE)),
+    ("FM/AM", re.compile(r"\bfm\s*/\s*am\b", re.IGNORECASE)),
+    ("Navigation", re.compile(r"\bnavigation\b", re.IGNORECASE)),
+    ("Voice Recognition", re.compile(r"\bvoice\s+recognition\b", re.IGNORECASE)),
+    ("Telltale Indicators", re.compile(r"\btelltale\s+indicators?\b", re.IGNORECASE)),
+    ("TSR", re.compile(r"\btsr\b|traffic\s+sign\s+recognition", re.IGNORECASE)),
+    ("RVC", re.compile(r"\brvc\b|rear[\s\-]?view\s+camera", re.IGNORECASE)),
+    ("Gateway Module", re.compile(r"\bgateway\s+module\b", re.IGNORECASE)),
+    ("Project Loader", re.compile(r"\bproject\s+loader\b", re.IGNORECASE)),
+    ("Collision Control", re.compile(r"\bcollision\s+control\b", re.IGNORECASE)),
+    ("Radar & Sensors", re.compile(r"\bradar\b.*\bsensors?\b", re.IGNORECASE)),
+    ("CAN-to-Ethernet", re.compile(r"\bcan\s+(?:messages?\s+)?to\s+ethernet\b", re.IGNORECASE)),
+]
+_PROJECT_DOMAIN_RULES: List[Tuple[str, re.Pattern]] = [
+    ("ADAS Testing", re.compile(r"\b(?:adas|tsr|traffic\s+sign\s+recognition|rvc|rear[\s\-]?view\s+camera|collision\s+control|radar)\b", re.IGNORECASE)),
+    ("Infotainment Testing", re.compile(r"\b(?:infotainment|bluetooth|android\s+auto|carplay|navigation|fm/am|avrcp|a2dp)\b", re.IGNORECASE)),
+    ("Automotive Embedded", re.compile(r"\b(?:canoe|canalyzer|capl|autosar|uds|dtc|did|ecu|hil\s+bench|iso\s*26262|j1939)\b", re.IGNORECASE)),
+    ("AI / Machine Learning", re.compile(r"\b(?:machine\s+learning|deep\s+learning|tf-idf|classifier|llm|rag|nlp|pytorch|tensorflow|scikit-learn|yolo|opencv|neural)\b", re.IGNORECASE)),
+    ("Data & Analytics", re.compile(r"\b(?:dashboard|power\s*bi|tableau|etl|analytics|data\s+pipeline|warehouse|snowflake|bigquery)\b", re.IGNORECASE)),
+    ("Cloud & DevOps", re.compile(r"\b(?:kubernetes|docker|terraform|ci/cd|jenkins|aws|azure|gcp|helm|ansible)\b", re.IGNORECASE)),
+    ("Mobile App", re.compile(r"\b(?:flutter|react\s+native|ios|android\s+app|kotlin|swiftui)\b", re.IGNORECASE)),
+    ("Full-Stack Web", re.compile(r"\b(?:react|next\.js|angular|vue|django|node\.js|e[\s\-]?commerce|portfolio|website|web\s+app)\b", re.IGNORECASE)),
+    ("Backend API", re.compile(r"\b(?:rest\s*api|fastapi|flask|spring\s+boot|graphql|microservices?|checkout\s+api)\b", re.IGNORECASE)),
+    ("QA & Testing", re.compile(r"\b(?:testing|test\s+case|defect|jira|selenium|pytest|appium|regression|qa)\b", re.IGNORECASE)),
+    ("IoT / Hardware", re.compile(r"\b(?:arduino|esp32|raspberry\s+pi|iot|sensor|pcb|fpga|verilog|stm32)\b", re.IGNORECASE)),
+    ("Cybersecurity", re.compile(r"\b(?:security|penetration|owasp|siem|vulnerability|firewall|encryption)\b", re.IGNORECASE)),
+]
+
+
+def _infer_project_domain(title: str, body: str) -> str:
+    combined = f"{title} {body}"
+    for label, pat in _PROJECT_DOMAIN_RULES:
+        if pat.search(combined):
+            return label
+    return "Software / Engineering"
+
+
+def _extract_project_skills(full_text: str) -> List[str]:
+    """Extract strictly verified skills/technologies mentioned inside THIS project's text only."""
+    tech = extract_canonical_tech_skills(full_text)
+    # Remove bare ML 'Regression' if project only mentions 'Regression Testing' or 'retesting'
+    tech_low = {s.lower() for s in tech}
+    if "regression" in tech_low and ("retesting" in tech_low or "regression testing" in tech_low):
+        tech = [s for s in tech if s.lower() != "regression"]
+        tech_low.discard("regression")
+    # Remove bare 'Android' if only 'Android Auto' is present
+    if "android" in tech_low and "android auto" in tech_low and not re.search(r"\bandroid\s+(?:app|sdk|studio|dev)", full_text, re.IGNORECASE):
+        tech = [s for s in tech if s.lower() != "android"]
+        tech_low.discard("android")
+    # Remove duplicate 'GAP' false matches only if paired with Bluetooth profiles or keep clean
+    for label, pat in _PROJECT_EXTRA_TAGS:
+        if label.lower() not in tech_low and pat.search(full_text):
+            tech.append(label)
+            tech_low.add(label.lower())
+    return tech[:22]
+
+
+def _unwrap_project_bullets(lines: List[str]) -> List[str]:
+    """Join PDF-wrapped bullet lines into complete readable sentences."""
+    bullets: List[str] = []
+    for raw_ln in lines:
+        stripped = raw_ln.strip()
+        if not stripped:
+            continue
+        if _BULLET_LINE_RE.match(raw_ln):
+            body = _BULLET_LINE_RE.sub("", raw_ln).strip()
+            if body:
+                bullets.append(re.sub(r"\s+", " ", body))
+        elif bullets and not _PROJECT_META_LINE_RE.match(stripped):
+            # Continuation line of previous PDF-wrapped bullet
+            bullets[-1] = f"{bullets[-1]} {re.sub(r'\\s+', ' ', stripped)}"
+        else:
+            bullets.append(re.sub(r"\s+", " ", stripped))
+    return bullets
+
+
+def _parse_project_header(raw_header: str) -> Dict[str, str]:
+    """Split a raw project heading into clean title, duration, client, and inline description."""
+    text = re.sub(r"\s+", " ", raw_header).strip(" \t•▪▸►-*")
+    text = _NUMBERED_PREFIX_RE.sub("", text).strip()
+    text = re.sub(r"^\d{1,2}\s*[:\-–—]\s*", "", text).strip()
+
+    duration = ""
+    dm = _PROJECT_DURATION_RE.search(text)
+    if dm:
+        duration = dm.group(1).strip()
+        text = (text[:dm.start()] + text[dm.end():]).strip()
+
+    client = ""
+    cm = _PROJECT_CLIENT_RE.search(text)
+    if cm:
+        client = cm.group(1).strip(" |•;-")
+        text = re.sub(r"\|\s*(?:client|company|organization|org)\s*:\s*[^|\n]+", "", text, flags=re.IGNORECASE).strip()
+        text = re.sub(r"\b(?:client|company|organization|org)\s*:\s*[^|\n]+", "", text, flags=re.IGNORECASE).strip()
+
+    inline_desc = ""
+    parts = re.split(r"\s+[—–-]\s+|\s*:\s+", text, maxsplit=1)
+    if len(parts) == 2 and parts[0].strip() and _ACTION_VERB_START_RE.search(parts[1].strip()):
+        text = parts[0].strip()
+        inline_desc = parts[1].strip()
+
+    title = re.sub(r"\s*\|\s*$", "", text).strip(" |,-–—:.;")
+    if len(title) > 110:
+        title = title[:107].rstrip() + "..."
+
+    meta_parts = [title]
+    if duration:
+        meta_parts.append(f"({duration})")
+    title_display = " ".join(meta_parts)
+    if client:
+        title_display = f"{title_display} | Client: {client}"
+
+    return {
+        "title": title,
+        "duration": duration,
+        "client": client,
+        "inline_desc": inline_desc,
+        "title_display": title_display,
+    }
+
+
+def extract_structured_projects(text: str) -> List[Dict[str, Any]]:
+    """Extract rich structured project cards (title, duration, client, domain, summary, highlights, skills, metrics)."""
     if not text:
         return []
     raw_lines = [_normalize_extracted_text(ln).rstrip() for ln in text.splitlines()]
-    projects: List[str] = []
-    seen: Set[str] = set()
+    entries: List[Tuple[str, List[str]]] = []
+    seen_titles: Set[str] = set()
 
-    def _clean_project_title(raw_title: str) -> str:
-        title = re.sub(r"\s+", " ", raw_title).strip(" \t•▪▸►-*")
-        title = _NUMBERED_PREFIX_RE.sub("", title).strip()
-        # Clean stray "1: " / "2 - " left over from "Project - 1: Title"
-        title = re.sub(r"^\d{1,2}\s*[:\-–—]\s*", "", title).strip()
-        # Strip trailing long action-verb description after em/en dash, spaced hyphen, or colon
-        parts = re.split(r"\s+[—–-]\s+|\s*:\s+", title, maxsplit=1)
-        if len(parts) == 2 and parts[0].strip() and _ACTION_VERB_START_RE.search(parts[1].strip()):
-            title = parts[0].strip()
-        title = title.rstrip(".,;")
-        if len(title) > 110:
-            title = title[:107].rstrip() + "..."
-        return title
-
-    def _add_project(raw_title: str) -> None:
-        cleaned = _clean_project_title(raw_title)
-        if not cleaned or len(cleaned) < 3:
+    def _start_entry(header_text: str) -> None:
+        parsed = _parse_project_header(header_text)
+        t = parsed["title"]
+        if not t or len(t) < 3:
             return
-        if _PROJECT_META_LINE_RE.match(cleaned):
+        if _PROJECT_META_LINE_RE.match(t) or _PROJECTS_STOP_HEADER_RE.match(t):
             return
-        low = cleaned.lower()
-        if low in seen or low in {"none", "n/a", "nil", "declaration", "projects", "project"}:
+        low = t.lower()
+        if low in seen_titles or low in {"none", "n/a", "nil", "declaration", "projects", "project"}:
             return
-        if _ACTION_VERB_START_RE.match(cleaned) and "|" not in cleaned and ":" not in cleaned:
+        if _ACTION_VERB_START_RE.match(t) and "|" not in header_text and ":" not in header_text:
             return
-        if _PROJECTS_STOP_HEADER_RE.match(cleaned):
-            return
-        projects.append(cleaned)
-        seen.add(low)
+        initial_body = [parsed["inline_desc"]] if parsed["inline_desc"] else []
+        entries.append((header_text, initial_body))
+        seen_titles.add(low)
 
     in_projects = False
     for raw_ln in raw_lines:
@@ -1069,13 +1193,12 @@ def extract_projects(text: str) -> List[str]:
         hdr_match = _PROJECTS_HEADER_RE.match(line)
         if hdr_match and not _PROJECT_LABELED_RE.match(line):
             trailing = (hdr_match.group(1) or "").strip()
-            # Only treat as a PROJECTS section header if nothing or an inline list follows
             if not trailing or line.rstrip().endswith(":") or ":" in line:
                 in_projects = True
                 if trailing and ":" in line:
                     for item in re.split(r"[,;|]+", trailing):
                         if item.strip():
-                            _add_project(item)
+                            _start_entry(item)
                 continue
         if in_projects and _PROJECTS_STOP_HEADER_RE.match(line):
             in_projects = False
@@ -1083,64 +1206,138 @@ def extract_projects(text: str) -> List[str]:
         if not in_projects:
             continue
 
-        if _PROJECT_META_LINE_RE.match(line):
-            continue
-
         # Rule A: Explicit "Project 1: ..." / "Project - 1: ..." / "Project Title: ..."
         labeled = _PROJECT_LABELED_RE.match(line)
         if labeled:
-            _add_project(labeled.group(1))
+            _start_entry(labeled.group(1))
             continue
 
-        # Rule B: Bulleted line carrying "Title: Built ..." or "Title — Built ..."
+        # Check metadata lines like "Description: ..." or "Client: ..."
+        if _PROJECT_META_LINE_RE.match(line):
+            if entries:
+                entries[-1][1].append(raw_ln)
+            continue
+
+        # Rule B: Bulleted line
         is_bullet = bool(_BULLET_LINE_RE.match(raw_ln))
         if is_bullet:
             body = _BULLET_LINE_RE.sub("", raw_ln).strip()
             if _PROJECT_META_LINE_RE.match(body):
+                if entries:
+                    entries[-1][1].append(body)
                 continue
             sep_parts = re.split(r"\s+[—–-]\s+|\s*:\s+", body, maxsplit=1)
             if len(sep_parts) == 2 and _ACTION_VERB_START_RE.search(sep_parts[1].strip()) and 3 <= len(sep_parts[0].strip()) <= 85:
-                _add_project(sep_parts[0])
+                _start_entry(body)
+            elif entries:
+                entries[-1][1].append(raw_ln)
             continue
 
         # Rule C: Numbered project line like "1. SmartHire (Python, Streamlit)"
         if _NUMBERED_PREFIX_RE.match(line):
-            _add_project(line)
+            _start_entry(line)
             continue
 
-        # Rule D: Standalone heading line inside Projects section
+        # Check if this is a wrapped continuation of a bullet inside the active project
+        prev_body_open = bool(
+            entries
+            and entries[-1][1]
+            and not entries[-1][1][-1].rstrip().endswith((".", "!", "?"))
+        )
+        if entries and entries[-1][1] and (
+            prev_body_open
+            or line[0].islower()
+            or (line.endswith(".") and not re.search(r"[|—–:]", line))
+            or (len(line.split()) > 10 and not re.search(r"[|—–]", line))
+        ):
+            entries[-1][1].append(raw_ln)
+            continue
+
+        # Rule D: Standalone project heading line
         sep_parts = re.split(r"\s+[—–-]\s+|\s*:\s+", line, maxsplit=1)
         has_inline_desc = len(sep_parts) == 2 and bool(_ACTION_VERB_START_RE.search(sep_parts[1].strip()))
         is_concise_title = len(line.split()) <= 8 and not _ACTION_VERB_START_RE.match(line)
         if line[0].isupper() and 4 <= len(line) <= 220:
             if has_inline_desc or any(sep in line for sep in ("|", "—", "–", ":")) or (is_concise_title and not line.endswith(",")):
-                _add_project(line)
+                _start_entry(line)
+                continue
 
-    # Fallback 1: scan entire resume for explicit labeled project lines (Project 1:, Major Project:, Mini Project:, etc.)
-    if not projects:
+        if entries:
+            entries[-1][1].append(raw_ln)
+
+    # Fallback 1: scan entire resume for explicit labeled project lines
+    if not entries:
         for raw_ln in raw_lines:
             labeled = _PROJECT_LABELED_RE.match(raw_ln.strip())
             if labeled:
-                _add_project(labeled.group(1))
+                _start_entry(labeled.group(1))
 
     # Fallback 2: single-line PDF extraction where "PROJECTS Project 1: ..." appears inline
-    if not projects:
+    if not entries:
         flat = re.sub(r"\s+", " ", _normalize_extracted_text(text))
         for m in re.finditer(
             r"\b(?:(?:major|mini|capstone|final\s+year)\s+)?project\s*(?:#?\d{1,2})?\s*[:\-–—]\s*([^•;\n]{4,120}?)(?=\s+(?:project\s*(?:#?\d{1,2})?\s*[:\-–—]|declaration\b|education\b|skills\b|experience\b|verified\b|performed\b|developed\b|built\b|designed\b|$))",
             flat,
             re.IGNORECASE,
         ):
-            _add_project(m.group(1))
+            _start_entry(m.group(1))
 
-    return projects[:12]
+    structured: List[Dict[str, Any]] = []
+    for raw_hdr, body_lines in entries[:12]:
+        meta = _parse_project_header(raw_hdr)
+        highlights = _unwrap_project_bullets(body_lines)
+        # Pull Duration / Client / Description from body metadata lines if absent from header
+        clean_highlights: List[str] = []
+        desc_override = ""
+        for h in highlights:
+            cm_body = re.match(r"^(?:client|company|organization|org)\s*:\s*(.+)$", h, re.IGNORECASE)
+            dm_body = re.match(r"^duration\s*:\s*(.+)$", h, re.IGNORECASE)
+            desc_body = re.match(r"^(?:project\s+)?(?:description|overview|summary)\s*:\s*(.+)$", h, re.IGNORECASE)
+            if cm_body and not meta["client"]:
+                meta["client"] = cm_body.group(1).strip()
+            elif dm_body and not meta["duration"]:
+                meta["duration"] = dm_body.group(1).strip()
+            elif desc_body:
+                desc_override = desc_body.group(1).strip()
+            elif not re.match(r"^(?:tech\s*stack|technologies|tools(?:\s+used)?)\s*:", h, re.IGNORECASE):
+                clean_highlights.append(h)
+
+        body_text = " ".join([desc_override] + highlights)
+        full_proj_text = f"{raw_hdr} {body_text}"
+        domain = _infer_project_domain(meta["title"], body_text)
+        skills = _extract_project_skills(full_proj_text)
+        metrics = list(dict.fromkeys(m.strip() for m in _PROJECT_METRIC_RE.findall(full_proj_text)))[:5]
+        summary = desc_override or (clean_highlights[0] if clean_highlights else f"{domain} project: {meta['title']}")
+        if len(summary) > 190:
+            summary = summary[:187].rstrip() + "..."
+
+        structured.append({
+            "title": meta["title"],
+            "title_display": meta["title_display"],
+            "duration": meta["duration"],
+            "client": meta["client"],
+            "domain": domain,
+            "summary": summary,
+            "highlights": clean_highlights[:12],
+            "responsibility_count": len(clean_highlights),
+            "skills": skills,
+            "metrics": metrics,
+        })
+
+    return structured
+
+
+def extract_projects(text: str) -> List[str]:
+    """Extract concise, deduplicated project title strings from any resume/CV format."""
+    return [p["title_display"] for p in extract_structured_projects(text)]
 
 
 def parse_resume_profile(text: str) -> Dict[str, Any]:  # Define structured resume profile aggregator.
     """Extract structured resume profile (candidate identity, skills, projects, experience, education, stats)."""
     details = extract_candidate_details(text)  # Extract candidate name, mobile number, and email.
     tech_skills, soft_skills = extract_skills(text)  # Extract technical and soft skill lists.
-    projects = extract_projects(text)  # Extract structured project titles.
+    project_details = extract_structured_projects(text)  # Extract rich structured project cards.
+    projects = [p["title_display"] for p in project_details]  # Concise backwards-compatible project title list.
     years_exp = extract_years_of_experience(text)  # Estimate total years of experience.
     edu_level, edu_label = extract_education_level(text)  # Detect highest ordinal education level and label.
     word_count = len(re.findall(r"\b\w+\b", text or ""))  # Count alphanumeric words in raw text.
@@ -1150,7 +1347,8 @@ def parse_resume_profile(text: str) -> Dict[str, Any]:  # Define structured resu
         "email": details["email"],  # Extracted email address (empty if absent).
         "technical_skills": tech_skills,  # List of detected technical/domain skills.
         "soft_skills": soft_skills,  # List of detected soft skills.
-        "projects": projects,  # List of extracted project titles.
+        "projects": projects,  # List of concise project titles.
+        "project_details": project_details,  # Structured project cards (title, duration, client, domain, summary, highlights, skills, metrics).
         "all_skills": tech_skills + [s for s in soft_skills if s not in tech_skills],  # Deduplicated combined skill list.
         "years_experience": years_exp,  # Estimated years of experience.
         "education_level": edu_level,  # Ordinal education level (0-4).
