@@ -144,6 +144,7 @@ def _serialize_analysis(res: Dict[str, Any]) -> Dict[str, Any]:
         "cluster": res["cluster"],
         "recommendations": res["recommendations"],
         "skill_gap": res["skill_gap"],
+        "salary_benchmark": res.get("salary_benchmark"),
         "intern_readiness": res["intern_readiness"],
         "latency_ms": res["latency_ms"],
     }

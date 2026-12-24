@@ -1671,6 +1671,56 @@ def _render_skill_chips(skills: list, variant: str = "tech", empty_text: str = "
     st.markdown(f"<div class='chip-wrap'>{chips}</div>", unsafe_allow_html=True)
 
 
+def _render_salary_benchmark_banner(salary_bm: dict | None, role_label: str = "") -> None:
+    """Render a transparent, real-dataset salary benchmark banner (India INR & Global USD)."""
+    if not salary_bm or not salary_bm.get("total_disclosed"):
+        return
+    inr = salary_bm.get("inr")
+    usd = salary_bm.get("usd")
+    exp_scope = str(salary_bm.get("exp_scope", "All Experience"))
+    shown_role = str(role_label or salary_bm.get("role", "Target Role"))
+
+    boxes = []
+    if inr:
+        boxes.append(
+            "<div style='flex:1;min-width:220px;background:#0d1a16;border:1px solid rgba(52,211,153,0.38);"
+            "border-radius:12px;padding:0.75rem 0.95rem;'>"
+            "<div style='font-size:0.68rem;font-weight:700;letter-spacing:0.06em;color:#6ee7b7;'>"
+            f"🇮🇳 INDIA MARKET (INR) &middot; {inr['sample_count']} REAL POSTINGS</div>"
+            f"<div style='font-size:1.18rem;font-weight:800;color:#ffffff;margin-top:0.2rem;'>{html.escape(inr['range_display'])}</div>"
+            f"<div style='font-size:0.78rem;color:#cbd5e1;margin-top:0.12rem;'>Median: <b style='color:#6ee7b7;'>{html.escape(inr['median_display'])}</b> &middot; P25–P75</div>"
+            "</div>"
+        )
+    if usd:
+        boxes.append(
+            "<div style='flex:1;min-width:220px;background:#111427;border:1px solid rgba(167,139,250,0.4);"
+            "border-radius:12px;padding:0.75rem 0.95rem;'>"
+            "<div style='font-size:0.68rem;font-weight:700;letter-spacing:0.06em;color:#c4b5fd;'>"
+            f"🌍 GLOBAL MARKET (USD) &middot; {usd['sample_count']} REAL POSTINGS</div>"
+            f"<div style='font-size:1.18rem;font-weight:800;color:#ffffff;margin-top:0.2rem;'>{html.escape(usd['range_display'])}</div>"
+            f"<div style='font-size:0.78rem;color:#cbd5e1;margin-top:0.12rem;'>Median: <b style='color:#c4b5fd;'>{html.escape(usd['median_display'])}</b> &middot; P25–P75</div>"
+            "</div>"
+        )
+    if not boxes:
+        return
+
+    st.markdown(
+        f"""
+        <div style="background:#0b0b12;border:1px solid #2e2e48;border-radius:14px;
+                    padding:0.85rem 1rem;margin:0.65rem 0 1rem 0;">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.4rem;margin-bottom:0.55rem;">
+                <span style="font-size:0.82rem;font-weight:700;color:#ffffff;">💰 Real-Time Salary Benchmark — {html.escape(shown_role)}</span>
+                <span style="font-size:0.72rem;color:#94a3b8;">Experience window: <b style="color:#e2e8f0;">{html.escape(exp_scope)}</b> &middot; Naukri + Kaggle corpus</span>
+            </div>
+            <div style="display:flex;flex-wrap:wrap;gap:0.7rem;">
+                {''.join(boxes)}
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
 def _render_candidate_details_card(profile: dict) -> None:
     """Display candidate Name, Mobile Number, Email, Education, and Experience for SmartHire screening."""
     fields = [
@@ -1776,10 +1826,18 @@ def _build_markdown_report(resume_label: str, analysis: dict, role_scope: str) -
         "## Top Recommended Roles",
     ])
     for i, r in enumerate(recs, start=1):
+        sal_str = r.get("salary_display") or "Not Disclosed"
         lines.append(
             f"{i}. **{r['Title']}** — {r['Company']} ({r['Location']}) | "
-            f"Match: {r['match_score_pct']}% | Fit: {r['fit_score_pct']}% ({r['fit_verdict']})"
+            f"Salary: {sal_str} | Match: {r['match_score_pct']}% | Fit: {r['fit_score_pct']}% ({r['fit_verdict']})"
         )
+    _sal_bm = analysis.get("salary_benchmark") or {}
+    if _sal_bm.get("total_disclosed"):
+        lines.extend(["", "## Real-Time Salary Benchmark"])
+        if _sal_bm.get("inr"):
+            lines.append(f"- **India (INR):** {_sal_bm['inr']['range_display']} (Median: {_sal_bm['inr']['median_display']}, n={_sal_bm['inr']['sample_count']})")
+        if _sal_bm.get("usd"):
+            lines.append(f"- **Global (USD):** {_sal_bm['usd']['range_display']} (Median: {_sal_bm['usd']['median_display']}, n={_sal_bm['usd']['sample_count']})")
     lines.extend(["", "## Actionable Recommendations"])
     for item in gap["recommendations"]:
         lines.append(f"- {item}")
@@ -2519,6 +2577,7 @@ def _render_resume_analyzer_page(engine: SmartHireRealtimeEngine) -> None:
         )
 
         _render_candidate_details_card(profile)
+        _render_salary_benchmark_banner(analysis.get("salary_benchmark"), role_label=_flow_role)
 
     if blocked_validation is not None or not is_ready_and_analyzed:
         return
@@ -2634,6 +2693,8 @@ def _render_job_recommendations_page(engine: SmartHireRealtimeEngine) -> None:
     rec_df = analysis["recommendations_df"]
     role_scope = st.session_state["role_scope"]
     top_n = st.session_state["top_n"]
+    _jr_role = analysis.get("skill_gap", {}).get("target_role_label") or ""
+    _render_salary_benchmark_banner(analysis.get("salary_benchmark"), role_label=_jr_role)
 
     st.subheader(f"Top {top_n} Recommended Roles — {role_scope}")
     if rec_df.empty:
@@ -2647,6 +2708,13 @@ def _render_job_recommendations_page(engine: SmartHireRealtimeEngine) -> None:
         for col, job in zip((c_left, c_right), rows[i : i + 2]):
             skills = job.get("job_skills", [])[:5]
             chips_html = "".join(f"<span class='skill-chip chip-tech'>{html.escape(str(s))}</span>" for s in skills)
+            sal_disp = str(job.get("salary_display") or "Not Disclosed")
+            sal_is_disclosed = sal_disp != "Not Disclosed"
+            sal_style = (
+                "background:rgba(16,185,129,0.18);border:1px solid rgba(52,211,153,0.45);color:#6ee7b7;"
+                if sal_is_disclosed
+                else "background:#171724;border:1px solid #2e2e44;color:#94a3b8;"
+            )
             with col:
                 st.markdown(
                     f"""
@@ -2663,6 +2731,11 @@ def _render_job_recommendations_page(engine: SmartHireRealtimeEngine) -> None:
                             ⏳ {html.escape(str(job['ExperienceLevel']))} &nbsp;&middot;&nbsp;
                             ⚡ Fit: <b style="color:#6ee7b7;">{job['fit_score_pct']}% ({html.escape(str(job['fit_verdict']))})</b>
                         </div>
+                        <div style="margin:0.35rem 0 0.55rem 0;">
+                            <span style="{sal_style}display:inline-block;padding:0.18rem 0.62rem;border-radius:999px;font-size:0.76rem;font-weight:700;">
+                                💰 {html.escape(sal_disp)}
+                            </span>
+                        </div>
                         <div style="font-size:0.84rem;color:#cbd5e1;margin-bottom:0.6rem;line-height:1.45;">
                             {html.escape(str(job.get('Responsibilities', ''))[:140])}...
                         </div>
@@ -2673,11 +2746,15 @@ def _render_job_recommendations_page(engine: SmartHireRealtimeEngine) -> None:
                 )
 
     with st.expander("Full Ranked Table & Role Inspector", expanded=False):
-        display_df = rec_df[[
+        _tbl_cols = [
             "Title", "Company", "Location", "ExperienceLevel",
-            "match_score_pct", "fit_score_pct", "fit_verdict", "skill_coverage_pct",
-        ]].rename(columns={
+        ]
+        if "salary_display" in rec_df.columns:
+            _tbl_cols.append("salary_display")
+        _tbl_cols += ["match_score_pct", "fit_score_pct", "fit_verdict", "skill_coverage_pct"]
+        display_df = rec_df[_tbl_cols].rename(columns={
             "ExperienceLevel": "Experience",
+            "salary_display": "Salary",
             "match_score_pct": "Match %",
             "fit_score_pct": "Fit Score %",
             "fit_verdict": "Shortlist Verdict",
@@ -2692,11 +2769,12 @@ def _render_job_recommendations_page(engine: SmartHireRealtimeEngine) -> None:
             key="jr_inspect_select",
         )
         sel = rec_df.iloc[selected_idx]
-        m1, m2, m3, m4 = st.columns(4)
+        m1, m2, m3, m4, m5 = st.columns(5)
         m1.metric("Shortlist Fit Score", f"{sel['fit_score_pct']}%", sel["fit_verdict"])
         m2.metric("Overall Match", f"{sel['match_score_pct']}%")
         m3.metric("Skill Coverage", f"{sel['skill_coverage_pct']}%")
         m4.metric("Required Exp", str(sel["ExperienceLevel"]))
+        m5.metric("Salary", str(sel.get("salary_display") or "Not Disclosed"))
 
         sc1, sc2 = st.columns(2)
         with sc1:
@@ -2810,6 +2888,12 @@ def _render_skill_gap_page(engine: SmartHireRealtimeEngine) -> None:
     g2.metric("Matched", matched_cnt)
     g3.metric("Missing", missing_cnt)
     g4.metric("Top Role Fit Score", f"{intern_readiness['top_job_fit_pct']}%")
+
+    from src.salary_utils import compute_role_salary_benchmark
+    _sg_sal_bm = analysis.get("salary_benchmark") if display_role == best_fit_role else compute_role_salary_benchmark(
+        engine.jobs_df, role_query=display_role, exp_years=float(analysis.get("profile", {}).get("years_experience", 0.0))
+    )
+    _render_salary_benchmark_banner(_sg_sal_bm, role_label=display_role)
 
     col_m, col_miss = st.columns(2, gap="large")
     with col_m:

@@ -42,6 +42,7 @@ from src.parsing.resume_parser import (  # Import document text extraction, prof
     parse_resume_profile,  # Extracts structured skills, experience, education, and word count
     validate_resume_document,  # Checks whether a document matches standard resume structure
 )  # End of resume_parser import block
+from src.salary_utils import compute_role_salary_benchmark  # Compute real-time INR/USD role salary benchmarks from corpus
 from src.skill_guide import clean_family_label, lookup_learning_guide
 
 
@@ -356,6 +357,11 @@ class SmartHireRealtimeEngine:  # Container holding loaded corpus and all ML art
         intern_readiness = _compute_intern_readiness(  # Compute 7-point CV readiness checklist
             profile, skill_gap, rec_df, effective_text, is_experienced=is_experienced  # Pass context and experience flag
         )  # End of _compute_intern_readiness call
+        salary_benchmark = compute_role_salary_benchmark(  # Real-time dataset salary range for target role + experience
+            self.jobs_df,
+            role_query=skill_gap.get("target_role_label") or skill_gap.get("cluster_label", ""),
+            exp_years=float(profile.get("years_experience", 0.0)),
+        )
         skill_gap_ms = (time.perf_counter() - t_gap_start) * 1000.0  # Compute Stage 5b elapsed milliseconds
         if on_step:  # Notify optional progress callback
             on_step(5, "XGBoost Fit & Skill-Gap Report", fit_ms + skill_gap_ms)  # Report combined Stage 5 completion
@@ -381,6 +387,7 @@ class SmartHireRealtimeEngine:  # Container holding loaded corpus and all ML art
             "recommendations_df": rec_df,  # Ranked recommendations as pandas DataFrame
             "recommendations": rec_df.to_dict(orient="records") if not rec_df.empty else [],  # JSON-friendly list of recommendation dicts
             "skill_gap": skill_gap,  # Skill-gap report dict
+            "salary_benchmark": salary_benchmark,  # Real-time INR/USD salary benchmark from corpus postings
             "intern_readiness": intern_readiness,  # Readiness checklist breakdown dict
             "latency_ms": {  # Per-stage timing breakdown in milliseconds
                 "parse_ms": round(parse_ms, 2),  # Stage 1 parse time
@@ -687,6 +694,11 @@ class SmartHireRealtimeEngine:  # Container holding loaded corpus and all ML art
             "readiness_pct": round(coverage * 100.0, 1),
             "recommendations": [],
         }
+        salary_benchmark = compute_role_salary_benchmark(
+            self.jobs_df,
+            role_query=query,
+            exp_years=float(profile.get("years_experience", 0.0)),
+        )
         return {
             "role_query": query,
             "matched_jobs_count": int(len(matched_idx)),
@@ -695,6 +707,7 @@ class SmartHireRealtimeEngine:  # Container holding loaded corpus and all ML art
             "benchmark_skills": benchmark_skills,
             "skill_demand_counts": demand_counts,
             "skill_gap": skill_gap,
+            "salary_benchmark": salary_benchmark,
             "recommendations_df": rec_df,
             "recommendations": rec_df.to_dict(orient="records") if not rec_df.empty else [],
             "profile": profile,

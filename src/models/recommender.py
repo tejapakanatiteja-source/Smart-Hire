@@ -23,6 +23,7 @@ from src.features.match_features import (  # Import matching and skill parsing h
 )  # End of match_features import block
 from src.features.text_features import build_job_vectorizer, fit_transform_corpus  # Import job TF-IDF builder and fit helper
 from src.parsing.resume_parser import extract_job_skills_for_row  # Import canonical job skill extractor/normalizer
+from src.salary_utils import format_salary_display  # Format real dataset salary strings cleanly
 
 
 def fit_recommender(  # Define function to fit and persist the TF-IDF job recommender
@@ -161,6 +162,8 @@ def score_job_indices(  # Score and format a sequence of job row positions again
             "Company": row.get("Company", ""),  # Hiring company name
             "Location": row.get("Location", ""),  # Job location string
             "ExperienceLevel": row.get("ExperienceLevel", ""),  # Raw experience level label
+            "Salary": str(row.get("Salary", "") or ""),  # Raw salary string from real dataset
+            "salary_display": format_salary_display(row.get("Salary", ""), source=str(row.get("Source", "") or "")),  # Formatted salary badge
             "Source": row.get("Source", ""),  # Dataset source name
             "domain_hint": row.get("domain_hint", "OTHER"),  # Inferred job domain category
             "cluster_id": int(row.get("cluster_id", -1)) if "cluster_id" in row else -1,  # Assigned cluster ID or -1 if unavailable
