@@ -338,6 +338,21 @@ class SmartHireRealtimeEngine:  # Container holding loaded corpus and all ML art
             target_cluster_profile=cluster_profile,  # Assigned job family profile
             top_matched_jobs=rec_df if not rec_df.empty else None,  # Top jobs or None when empty
         )  # End of generate_skill_gap_report call
+
+        # Reconcile low-confidence legacy Model A predictions (e.g. modern React/Next.js/ML CVs)
+        # using dominant domain_hint from the candidate's actual matched job postings.
+        if top_cats and float(top_cats[0][1]) < 0.30 and not rec_df.empty and "domain_hint" in rec_df.columns:
+            valid_domains = [
+                str(d) for d in rec_df["domain_hint"].head(10).tolist()
+                if d and str(d).strip().upper() not in {"OTHER", "NAN", "NONE"}
+            ]
+            if valid_domains:
+                top_dom, top_dom_cnt = Counter(valid_domains).most_common(1)[0]
+                if top_dom_cnt >= max(2, len(valid_domains) // 2) and top_dom != predicted_cat:
+                    predicted_cat = top_dom
+                    reconciled_prob = max(float(top_cats[0][1]), round(top_dom_cnt / max(len(valid_domains), 1), 4))
+                    top_cats = [(top_dom, reconciled_prob)] + [(c, p) for c, p in top_cats if c != top_dom][:4]
+
         intern_readiness = _compute_intern_readiness(  # Compute 7-point CV readiness checklist
             profile, skill_gap, rec_df, effective_text, is_experienced=is_experienced  # Pass context and experience flag
         )  # End of _compute_intern_readiness call

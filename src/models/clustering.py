@@ -224,6 +224,7 @@ def infer_best_fit_role_label(
             ("Data Engineering", r"\b(data engineer|etl|big data|spark|pyspark|snowflake|databricks)\b", 2),
             ("DevOps & Cloud Engineering", r"\b(devops|sre|site reliability|cloud engineer|kubernetes|terraform)\b", 2),
             ("Frontend Web Development", r"\b(frontend|front[\s\-]end|react|angular|vue|ui developer)\b", 2),
+            ("Full-Stack / Web Development", r"\b(web developer|full[\s\-]?stack|mern|mean stack)\b", 2),
             ("Backend / Full-Stack Development", r"\b(java developer|python developer|backend|back[\s\-]end|full[\s\-]?stack|software developer|software engineer)\b", 2),
             ("Mobile App Development", r"\b(android developer|ios developer|flutter|react native|mobile developer)\b", 2),
             ("Cybersecurity & Network Engineering", r"\b(security|cyber|soc analyst|penetration|network engineer|network admin)\b", 2),

@@ -1718,7 +1718,8 @@ def _build_markdown_report(resume_label: str, analysis: dict, role_scope: str) -
         f"- **Education:** {profile.get('education_label') or 'Not Specified'}",
         f"- **Target Scope:** {role_scope}",
         f"- **Recommended Career Track:** {analysis['predicted_category']}",
-        f"- **Best-Fit Role Family:** {_clean_family_label(gap['cluster_label'])}",
+        f"- **Best-Fit Role:** {gap.get('target_role_label') or _clean_family_label(gap['cluster_label'])}",
+        f"- **Role Cluster:** {_clean_family_label(gap['cluster_label'])}",
         f"- **Role Skill Readiness:** {gap['readiness_pct']}%",
         f"- **CV Readiness Score:** {readiness['checklist_score_pct']}% ({readiness['passed_checks']}/{readiness['total_checks']})",
         "",
@@ -1867,6 +1868,28 @@ def _ensure_analysis(engine: SmartHireRealtimeEngine, animate_placeholder=None, 
             unsafe_allow_html=True,
         )
     return analysis
+
+
+def _reset_resume_dependent_state() -> None:
+    """Clear downstream widget/cache state when a different resume is analyzed so data never leaks."""
+    for key in [
+        "cached_analysis",
+        "last_run_sig",
+        "jr_inspect_select",
+        "sg_role_mode",
+        "sg_job_select",
+        "sg_custom_role_kw",
+        "sg_boost_multiselect",
+        "sg_mentor_input",
+        "lr_role_mode",
+        "lr_job_select",
+        "lr_cluster_select",
+        "lr_custom_role_kw",
+    ]:
+        st.session_state.pop(key, None)
+    for k in list(st.session_state.keys()):
+        if str(k).startswith("roadmap_chk_"):
+            st.session_state.pop(k, None)
 
 
 def _navigate_to(page_name: str) -> None:
@@ -2193,6 +2216,9 @@ def _render_resume_analyzer_page(engine: SmartHireRealtimeEngine) -> None:
                     if not validation["is_resume"]:
                         blocked_validation = (pending_label or "Resume", validation)
                     else:
+                        prev_sig = st.session_state.get("ra_analyzed_sig", "")
+                        if pending_sig != prev_sig:
+                            _reset_resume_dependent_state()
                         st.session_state["active_resume_text"] = pending_text
                         st.session_state["active_resume_label"] = pending_label or "Uploaded Resume"
                         st.session_state["ra_has_analyzed"] = True
@@ -2270,6 +2296,33 @@ def _render_resume_analyzer_page(engine: SmartHireRealtimeEngine) -> None:
 
         _render_resume_validation_panel(resume_validation, active_label)
         _render_dark_prediction_card(analysis, active_label)
+
+        # Single-source-of-truth Data Flow Strip showing how every tab stays synced to this resume
+        _sg_flow = analysis.get("skill_gap", {})
+        _flow_role = _sg_flow.get("target_role_label") or _clean_family_label(_sg_flow.get("cluster_label", ""))
+        _n_tech = len(profile.get("technical_skills", []))
+        _n_soft = len(profile.get("soft_skills", []))
+        _n_recs = len(analysis.get("recommendations", []))
+        _ready_pct = _sg_flow.get("readiness_pct", 0.0)
+        st.markdown(
+            f"""
+            <div style="display:flex;flex-wrap:wrap;align-items:center;gap:0.45rem;
+                        background:#0f0f18;border:1px solid #2e2e48;border-radius:12px;
+                        padding:0.7rem 0.95rem;margin:0.75rem 0 0.95rem 0;font-size:0.78rem;color:#e2e8f0;">
+                <span style="font-weight:700;color:#a78bfa;letter-spacing:0.05em;margin-right:0.2rem;">DATA FLOW</span>
+                <span style="background:#171726;border:1px solid #32324d;border-radius:999px;padding:0.2rem 0.65rem;">1. <b>{_n_tech}</b> tech &middot; <b>{_n_soft}</b> soft skills</span>
+                <span style="color:#64748b;">&rarr;</span>
+                <span style="background:#171726;border:1px solid #32324d;border-radius:999px;padding:0.2rem 0.65rem;">2. Track: <b>{html.escape(str(predicted_cat))}</b></span>
+                <span style="color:#64748b;">&rarr;</span>
+                <span style="background:rgba(124,58,237,0.22);border:1px solid rgba(196,181,253,0.45);border-radius:999px;padding:0.2rem 0.65rem;color:#ede9fe;">3. Best-Fit: <b>{html.escape(str(_flow_role))}</b></span>
+                <span style="color:#64748b;">&rarr;</span>
+                <span style="background:#171726;border:1px solid #32324d;border-radius:999px;padding:0.2rem 0.65rem;">4. <b>{_n_recs}</b> matched jobs</span>
+                <span style="color:#64748b;">&rarr;</span>
+                <span style="background:rgba(16,185,129,0.16);border:1px solid rgba(52,211,153,0.4);border-radius:999px;padding:0.2rem 0.65rem;color:#6ee7b7;">5. Readiness: <b>{_ready_pct:.1f}%</b></span>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
 
         # Two-Category Skills Breakdown (Immediately after Predicted Category)
         sk_col1, sk_col2 = st.columns(2, gap="medium")

@@ -125,6 +125,16 @@ _SKILL_ALIAS_MAP: Dict[str, str] = {  # Map common phrasing/abbreviation variant
     "smoke": "Smoke Testing",
     "sanity": "Sanity Testing",
     "exploratory": "Exploratory Testing",
+    "defect reporting and tracking": "Defect Tracking",
+    "bug tracking and reporting": "Defect Tracking",
+    "test case design and execution": "Test Case Design",
+    "test case development": "Test Case Design",
+    "ci/cd pipelines": "CI/CD",
+    "python scripting": "Python",
+}
+
+_OVERLAP_EQUIV_MAP: Dict[str, str] = {
+    "qa": "quality assurance",
 }
 
 _LEADING_QUAL_RE = re.compile(
@@ -244,7 +254,19 @@ def compute_skill_overlap(  # Compare resume skills against required job skills.
     """Return (matched, missing, job_coverage_ratio, jaccard_similarity)."""
     resume_norm = normalize_skill_list(resume_skills)  # Normalize and expand resume skills for alias-aware matching.
     resume_map: Dict[str, str] = {s.lower(): s for s in resume_norm}  # Map normalized lowercase resume skills to labels.
+    # Add symmetric overlap equivalences (e.g. 'Quality Assurance' satisfies 'QA' without renaming either chip)
+    for k, v in _OVERLAP_EQUIV_MAP.items():
+        if k in resume_map and v not in resume_map:
+            resume_map[v] = resume_map[k]
+        elif v in resume_map and k not in resume_map:
+            resume_map[k] = resume_map[v]
+
     job_clean = normalize_skill_list(job_skills)  # Normalize and deduplicate required job skills.
+    job_low_set = {s.lower() for s in job_clean}
+    # Drop bare ML 'Regression' from job requirements when 'Regression Testing' is already present
+    if "regression testing" in job_low_set and "regression" in job_low_set:
+        job_clean = [s for s in job_clean if s.lower() != "regression"]
+        job_low_set.discard("regression")
 
     if not job_clean:  # Handle jobs with no extracted skills.
         return [], [], 0.0, 0.0  # Return empty lists and zero overlap ratios.
@@ -257,6 +279,14 @@ def compute_skill_overlap(  # Compare resume skills against required job skills.
         jl = js.lower()  # Normalize job skill to lowercase for matching.
         if jl in seen_job:  # Skip duplicate job skill entries.
             continue  # Move to the next job skill.
+        # Collapse equivalent job tags like 'QA' + 'Quality Assurance' inside the same job row
+        equiv = _OVERLAP_EQUIV_MAP.get(jl)
+        if equiv and equiv in seen_job:
+            continue
+        if jl in _OVERLAP_EQUIV_MAP.values():
+            rev_keys = [k for k, v in _OVERLAP_EQUIV_MAP.items() if v == jl]
+            if any(rk in seen_job for rk in rev_keys):
+                continue
         seen_job.add(jl)  # Record unique job skill.
         if jl in resume_map:  # Check if candidate resume contains this job skill.
             matched.append(js)  # Add skill to matched list.
