@@ -2009,6 +2009,8 @@ def _render_resume_analyzer_page(engine: SmartHireRealtimeEngine) -> None:
     replay_clicked = False
     pending_text = ""
     pending_label = ""
+    has_active_upload = False
+    upload_error = ""
     cat = st.session_state.get("ra_upload_category", "pdf")
 
     up_col, res_col = st.columns([0.96, 1.32], gap="large")
@@ -2079,9 +2081,20 @@ def _render_resume_analyzer_page(engine: SmartHireRealtimeEngine) -> None:
                     label_visibility="collapsed",
                 )
                 if uploaded_pdf is not None:
-                    pending_text = extract_resume_text(uploaded_pdf)
+                    has_active_upload = True
                     pending_label = uploaded_pdf.name
-                    st.success(f"Loaded PDF: `{uploaded_pdf.name}` — click **Analyze Resume** below.")
+                    try:
+                        pending_text = extract_resume_text(uploaded_pdf)
+                    except Exception as exc:
+                        pending_text = ""
+                        upload_error = str(exc)
+                    if upload_error:
+                        st.error(f"Could not read PDF `{uploaded_pdf.name}`: {upload_error}")
+                    elif pending_text.strip():
+                        st.success(f"Loaded PDF: `{uploaded_pdf.name}` — click **Analyze Resume** below.")
+                    else:
+                        upload_error = "No readable text could be extracted. The PDF may be scanned/image-only."
+                        st.error(f"Could not read PDF `{uploaded_pdf.name}`: {upload_error}")
             elif cat == "word":
                 st.markdown(
                     """
@@ -2104,9 +2117,20 @@ def _render_resume_analyzer_page(engine: SmartHireRealtimeEngine) -> None:
                     label_visibility="collapsed",
                 )
                 if uploaded_docx is not None:
-                    pending_text = extract_resume_text(uploaded_docx)
+                    has_active_upload = True
                     pending_label = uploaded_docx.name
-                    st.success(f"Loaded Word file: `{uploaded_docx.name}` — click **Analyze Resume** below.")
+                    try:
+                        pending_text = extract_resume_text(uploaded_docx)
+                    except Exception as exc:
+                        pending_text = ""
+                        upload_error = str(exc)
+                    if upload_error:
+                        st.error(f"Could not read Word file `{uploaded_docx.name}`: {upload_error}")
+                    elif pending_text.strip():
+                        st.success(f"Loaded Word file: `{uploaded_docx.name}` — click **Analyze Resume** below.")
+                    else:
+                        upload_error = "No readable text could be extracted. The file may be empty, image-only, or corrupted."
+                        st.error(f"Could not read Word file `{uploaded_docx.name}`: {upload_error}")
             else:
                 st.markdown(
                     """
@@ -2138,9 +2162,20 @@ def _render_resume_analyzer_page(engine: SmartHireRealtimeEngine) -> None:
                 )
                 st.session_state["pasted_resume_text"] = pasted
                 if uploaded_txt is not None:
-                    pending_text = extract_resume_text(uploaded_txt)
+                    has_active_upload = True
                     pending_label = uploaded_txt.name
-                    st.success(f"Loaded TXT: `{uploaded_txt.name}` — click **Analyze Resume** below.")
+                    try:
+                        pending_text = extract_resume_text(uploaded_txt)
+                    except Exception as exc:
+                        pending_text = ""
+                        upload_error = str(exc)
+                    if upload_error:
+                        st.error(f"Could not read TXT file `{uploaded_txt.name}`: {upload_error}")
+                    elif pending_text.strip():
+                        st.success(f"Loaded TXT: `{uploaded_txt.name}` — click **Analyze Resume** below.")
+                    else:
+                        upload_error = "The uploaded .txt file is empty."
+                        st.error(f"Could not read TXT file `{uploaded_txt.name}`: {upload_error}")
                 elif pasted.strip():
                     pending_text = pasted
                     pending_label = "Pasted Resume (Text)"
@@ -2159,7 +2194,7 @@ def _render_resume_analyzer_page(engine: SmartHireRealtimeEngine) -> None:
                     st.session_state["sample_resume_choice"] = choice
                     st.session_state["active_resume_text"] = SAMPLE_RESUMES[choice]
                     st.session_state["active_resume_label"] = choice
-                if not pending_text:
+                if not pending_text and not has_active_upload:
                     pending_text = SAMPLE_RESUMES[choice]
                     pending_label = choice
 
@@ -2215,10 +2250,23 @@ def _render_resume_analyzer_page(engine: SmartHireRealtimeEngine) -> None:
         )
 
         if not is_ready_and_analyzed:
-            if pending_text.strip() and (
-                st.session_state.get("ra_file_uploader_pdf") is not None
-                or st.session_state.get("ra_file_uploader_word") is not None
-                or st.session_state.get("ra_file_uploader_txt") is not None
+            if upload_error:
+                st.markdown(
+                    f"""
+                    <div class="sh-empty-results-card">
+                        <div class="sh-icon-tile" aria-hidden="true">
+                            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>
+                            </svg>
+                        </div>
+                        <h4>Unable to read {html.escape(pending_label or 'file')}</h4>
+                        <p>{html.escape(upload_error)}</p>
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
+            elif pending_text.strip() and (
+                has_active_upload
                 or (cat == "text" and st.session_state.get("pasted_resume_text", "").strip())
             ):
                 st.markdown(

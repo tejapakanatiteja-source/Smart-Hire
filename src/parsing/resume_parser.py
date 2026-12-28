@@ -6,6 +6,7 @@ import re  # Import re for regular expression matching and text scrubbing.
 from pathlib import Path  # Import Path for filesystem path and filename stem operations.
 from typing import Any, Dict, List, Mapping, Set, Tuple, Union  # Import typing annotations for function signatures and collections.
 import xml.etree.ElementTree as ET  # Import ElementTree to parse DOCX XML for text boxes.
+import zipfile  # Import zipfile to safely parse OOXML parts inside DOCX archives.
 
 from src.config import SOFT_SKILLS, TECHNICAL_SKILLS  # Import canonical soft and technical skill lists.
 from src.features.match_features import normalize_skill_list, parse_semicolon_skills  # Import skill normalizer and parser.
@@ -14,7 +15,7 @@ from src.features.match_features import normalize_skill_list, parse_semicolon_sk
 # ("go", "Option C", "R & D", "excel in", "swift response", "spring break", "Regression Testing")
 # are not falsely extracted as technical skills.
 _AMBIGUOUS_SHORT_TECH = {
-    "c", "r", "go", "excel", "spring", "swift", "ray", "lin", "lean", "less", "regression",
+    "c", "r", "go", "excel", "spring", "swift", "ray", "lin", "lean", "less", "regression", "spark",
 }
 _ALIAS_ONLY_TECH = {"natural language processing", "google cloud"}  # Aliased phrases mapped directly to canonical tokens (e.g. NLP, GCP).
 _TECH_CANONICAL_MAP: Dict[str, str] = {s.lower(): s for s in TECHNICAL_SKILLS}  # Map lowercase technical skill names to canonical casing.
@@ -74,7 +75,12 @@ _SKILL_ALIASES: Dict[str, re.Pattern] = {  # Dictionary mapping canonical skill 
     "API Integration": re.compile(r"\bapi\s+integrations?\b", re.IGNORECASE),
     "Hugging Face": re.compile(r"\bhugging\s*face(?:\s+transformers?)?\b", re.IGNORECASE),
     "Azure": re.compile(r"\b(?:microsoft\s+)?azure(?:\s+(?:cognitive\s+services|openai|ml|ai|app\s+service|functions))?\b", re.IGNORECASE),
-    "Spark": re.compile(r"\b(?:apache\s+)?spark\b(?!\s+(?:interest|curiosity|innovation|creativity|ideas?)\b)", re.IGNORECASE),
+    "Spark": re.compile(
+        r"\bapache\s+spark\b|\bspark\s+(?:sql|streaming|mllib|ml|core|dataframes?|cluster|jobs?)\b"
+        r"|(?:^|[,;/|•\n])\s*Spark\s*(?=[,;/|•)\n]|$)"
+        r"|\bSpark\b(?!\s+(?:interest|curiosity|innovation|creativity|ideas?|growth|change|discussion|conversation|new|a|an|the|my|our|their|your)\b)",
+        re.MULTILINE,
+    ),
     "Node.js": re.compile(r"\bnode\.?js\b", re.IGNORECASE),  # Match 'Node.js' or 'Nodejs'.
     "Express.js": re.compile(r"\bexpress\.?js\b|\bnode\.?js\s*/\s*express\b", re.IGNORECASE),  # Match 'Express.js', 'Expressjs', or 'Node.js/Express'.
     "Next.js": re.compile(r"\bnext\.?js\b", re.IGNORECASE),  # Match 'Next.js' or 'Nextjs'.
@@ -153,12 +159,14 @@ _APACHE_ECOSYSTEM_RE = re.compile(
     re.IGNORECASE,
 )
 
-# Guard C against matching inside standalone C++ / C# while still matching "C, C++" or "C/C++"
+# Guard C against matching inside standalone C++ / C# while still matching "C, C++", "C and C++", or line-end "C"
 _CONTEXT_C_RE = re.compile(  # Compile context-guarded pattern for standalone 'C' language mentions.
-    r"(?:^|[\s,;/|(])C(?=\s*(?:[,;/|)]|programming\b|language\b))",  # Require list delimiters or 'programming'/'language' after 'C'.
+    r"(?:^|[\s,;/|(:•])C(?=\s*(?:[,;/|)\n]|$|(?:and|&)\s+C(?:\+\+|#)|programming\b|language\b))",  # Require list delimiters, end-of-line, or 'programming'/'language' after 'C'.
+    re.MULTILINE,
 )
 _CONTEXT_R_RE = re.compile(  # Compile context-guarded pattern for 'R' language and RStudio mentions.
-    r"(?:(?:^|[,;/|])\s*R\s*(?=[,;/|])|\bR\s+(?:programming|language|studio)\b|\bRStudio\b)",  # Require delimiter-bounded R or R context words.
+    r"(?:(?:^|[,;/|:•])\s*R\s*(?=[,;/|)\n]|$)|\bR\s+(?:programming|language|studio)\b|\bRStudio\b)",  # Require delimiter-bounded R or R context words.
+    re.MULTILINE,
 )
 _CONTEXT_GO_RE = re.compile(  # Compile context-guarded pattern for 'Go' language mentions.
     r"(?:(?:^|[,;/|•])\s*Go\s*(?=[,;/|.)]|$)|\bGo\s+(?:programming|language)\b)",  # Require list delimiters or 'programming'/'language'.
@@ -381,9 +389,151 @@ def _normalize_extracted_text(text: str) -> str:
     return out
 
 
+_DOCX_W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+_DOCX_A_NS = "http://schemas.openxmlformats.org/drawingml/2006/main"
+_DOCX_MC_NS = "http://schemas.openxmlformats.org/markup-compatibility/2006"
+_DOCX_OLE_MAGIC = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
+
+
+def _local_tag(tag: str) -> str:
+    """Strip XML namespace prefix from an ElementTree tag."""
+    return tag.split("}", 1)[-1] if "}" in tag else tag
+
+
+def _collect_docx_xml_lines(element: ET.Element, out: List[str], seen: Set[str]) -> None:
+    """Walk an OOXML element tree in document order, preserving paragraphs, SDTs, nested tables, and text boxes."""
+    tag = _local_tag(element.tag)
+
+    # Skip mc:Fallback when a sibling mc:Choice already exists to prevent duplicate text-box lines.
+    if tag == "AlternateContent":
+        choice = element.find(f"{{{_DOCX_MC_NS}}}Choice")
+        target = choice if choice is not None else element.find(f"{{{_DOCX_MC_NS}}}Fallback")
+        if target is not None:
+            for child in target:
+                _collect_docx_xml_lines(child, out, seen)
+        return
+
+    if tag == "p":
+        # Collect text from this paragraph ONLY (skipping nested txbxContent so they aren't merged into the parent line).
+        chunks: List[str] = []
+        nested_txbx: List[ET.Element] = []
+
+        def _walk_p(node: ET.Element) -> None:
+            node_tag = _local_tag(node.tag)
+            if node_tag == "AlternateContent":
+                choice = node.find(f"{{{_DOCX_MC_NS}}}Choice")
+                target = choice if choice is not None else node.find(f"{{{_DOCX_MC_NS}}}Fallback")
+                if target is not None:
+                    for ch in target:
+                        _walk_p(ch)
+                return
+            if node_tag == "txbxContent":
+                nested_txbx.append(node)
+                return
+            if node_tag == "t" and node.text:
+                chunks.append(node.text)
+                return
+            if node_tag == "tab":
+                chunks.append("\t")
+                return
+            if node_tag in {"br", "cr"}:
+                chunks.append("\n")
+                return
+            for ch in node:
+                _walk_p(ch)
+
+        _walk_p(element)
+        joined = "".join(chunks)
+        for sub_line in joined.splitlines():
+            cleaned = re.sub(r"[ \t]+", " ", sub_line).strip()
+            if cleaned and cleaned not in seen:
+                out.append(cleaned)
+                seen.add(cleaned)
+        for txbx in nested_txbx:
+            _collect_docx_xml_lines(txbx, out, seen)
+        return
+
+    if tag == "tbl":
+        # Emit each cell's lines independently so multi-column resume layout tables keep headings on their own lines.
+        for tr in element:
+            if _local_tag(tr.tag) != "tr":
+                continue
+            for tc in tr:
+                if _local_tag(tc.tag) != "tc":
+                    continue
+                _collect_docx_xml_lines(tc, out, seen)
+        return
+
+    for child in element:
+        _collect_docx_xml_lines(child, out, seen)
+
+
+def _extract_docx_ooxml_text(raw_bytes: bytes) -> str:
+    """Extract ordered text from a DOCX zip archive covering headers, footers, SDTs, nested tables, text boxes, and SmartArt."""
+    if not raw_bytes:
+        return ""
+    if raw_bytes.startswith(_DOCX_OLE_MAGIC):
+        raise ValueError(
+            "Legacy binary .doc files are not supported. Please save your resume as .docx or .pdf and upload again."
+        )
+    try:
+        zf = zipfile.ZipFile(io.BytesIO(raw_bytes))
+    except zipfile.BadZipFile as exc:
+        raise ValueError(
+            "The uploaded .docx file is corrupted or not a valid Word (.docx) document. "
+            "Please re-save it as .docx or .pdf and try again."
+        ) from exc
+
+    parts_out: List[str] = []
+    seen_lines: Set[str] = set()
+
+    with zf:
+        names = set(zf.namelist())
+        if not any(n.startswith("word/") for n in names):
+            raise ValueError(
+                "The uploaded .docx file does not contain valid Word document content. "
+                "Please re-save it as .docx or .pdf and try again."
+            )
+        header_parts = sorted(n for n in names if re.fullmatch(r"word/header\d*\.xml", n))
+        body_parts = ["word/document.xml"] if "word/document.xml" in names else []
+        extra_parts = sorted(
+            n for n in names
+            if re.fullmatch(r"word/(?:footnotes|endnotes|comments)\d*\.xml", n)
+        )
+        diagram_parts = sorted(n for n in names if re.fullmatch(r"word/diagrams/data\d*\.xml", n))
+        footer_parts = sorted(n for n in names if re.fullmatch(r"word/footer\d*\.xml", n))
+
+        for part_name in header_parts + body_parts + extra_parts + footer_parts:
+            try:
+                xml_bytes = zf.read(part_name)
+                root = ET.fromstring(xml_bytes)
+                _collect_docx_xml_lines(root, parts_out, seen_lines)
+            except Exception:
+                continue
+
+        for diag_name in diagram_parts:
+            try:
+                xml_bytes = zf.read(diag_name)
+                root = ET.fromstring(xml_bytes)
+                for t_el in root.findall(f".//{{{_DOCX_A_NS}}}t"):
+                    if t_el.text:
+                        cleaned = t_el.text.strip()
+                        if cleaned and cleaned not in seen_lines:
+                            parts_out.append(cleaned)
+                            seen_lines.add(cleaned)
+            except Exception:
+                continue
+
+    return _normalize_extracted_text("\n".join(parts_out).strip())
+
+
 def extract_text_from_bytes(filename: str, raw_bytes: bytes) -> str:  # Define byte-level text extractor for PDF, DOCX, and TXT files.
     """Extract text from uploaded PDF, DOCX, or TXT file bytes."""
     lower = filename.lower()  # Lowercase filename for extension checks.
+    if lower.endswith(".doc"):
+        raise ValueError(
+            "Legacy binary .doc files are not supported. Please save your resume as .docx or .pdf and upload again."
+        )
     if lower.endswith(".pdf"):  # Handle PDF uploads using pypdf and PyMuPDF.
         pypdf_text = ""  # Initialize pypdf output string.
         try:  # Attempt extraction via pypdf.
@@ -409,45 +559,50 @@ def extract_text_from_bytes(filename: str, raw_bytes: bytes) -> str:  # Define b
             return fitz_text if _score_extracted_pdf_text(fitz_text) > _score_extracted_pdf_text(pypdf_text) else pypdf_text  # Return higher-scoring extraction.
         return fitz_text or pypdf_text  # Return whichever extractor succeeded, or empty string.
 
-    if lower.endswith(".docx"):  # Handle Word DOCX files.
-        from docx import Document  # Lazily import python-docx Document class.
+    if lower.endswith(".docx"):  # Handle Word DOCX files cleanly via OOXML traversal + python-docx fallback.
+        if not raw_bytes:
+            raise ValueError("The uploaded .docx file is empty.")
+        ooxml_text = _extract_docx_ooxml_text(raw_bytes)
+        if ooxml_text.strip():
+            return ooxml_text
 
-        doc = Document(io.BytesIO(raw_bytes))  # Open DOCX archive from raw bytes.
-        parts: List[str] = []  # Initialize ordered list of extracted lines.
-        seen_lines: Set[str] = set()  # Track seen lines to avoid duplicate header/table entries.
+        # Secondary fallback via python-docx if direct OOXML yielded empty text.
+        try:
+            from docx import Document
 
-        def _add_line(val: str) -> None:  # Define helper to strip and deduplicate extracted lines.
-            cleaned = val.strip()  # Remove leading and trailing whitespace.
-            if cleaned and cleaned not in seen_lines:  # Append only non-empty unseen lines.
-                parts.append(cleaned)  # Store cleaned line in output list.
-                seen_lines.add(cleaned)  # Record line as seen for deduplication.
+            doc = Document(io.BytesIO(raw_bytes))
+            parts: List[str] = []
+            seen_lines: Set[str] = set()
 
-        for section in doc.sections:  # Iterate through document sections for header text.
-            for hdr_para in section.header.paragraphs:  # Iterate over header paragraphs.
-                _add_line(hdr_para.text)  # Add each header paragraph line.
-        for p in doc.paragraphs:  # Iterate through main body paragraphs.
-            _add_line(p.text)  # Add each paragraph line.
-        for table in doc.tables:  # Iterate through tables in the document.
-            for row in table.rows:  # Iterate through rows of each table.
-                row_text = " | ".join(cell.text.strip() for cell in row.cells if cell.text.strip())  # Join non-empty cell texts with ' | '.
-                _add_line(row_text)  # Add table row text line.
-        # Extract text boxes (w:txbxContent) common in multi-column Word CV templates
-        try:  # Safely parse raw OOXML for embedded text box content.
-            root = ET.fromstring(doc.element.xml)  # Parse DOCX XML element tree.
-            ns = {"w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main"}  # Define WordprocessingML XML namespace map.
-            for txbx in root.findall(".//w:txbxContent", ns):  # Locate all text box nodes.
-                for p_el in txbx.findall(".//w:p", ns):  # Iterate over paragraphs inside each text box.
-                    t_texts = [t.text for t in p_el.findall(".//w:t", ns) if t.text]  # Collect text run strings in paragraph.
-                    _add_line("".join(t_texts))  # Join runs and add deduplicated line.
-        except Exception:  # Ignore XML parsing errors gracefully.
-            pass  # Continue extraction without text box content.
-        for section in doc.sections:  # Iterate through document sections for footer text.
-            for ftr_para in section.footer.paragraphs:  # Iterate over footer paragraphs.
-                _add_line(ftr_para.text)  # Add each footer paragraph line.
-        return "\n".join(parts).strip()  # Return all extracted lines joined by newlines.
+            def _add_line(val: str) -> None:
+                for sub in str(val).splitlines():
+                    cleaned = sub.strip()
+                    if cleaned and cleaned not in seen_lines:
+                        parts.append(cleaned)
+                        seen_lines.add(cleaned)
+
+            for section in doc.sections:
+                for hdr_para in section.header.paragraphs:
+                    _add_line(hdr_para.text)
+                for tbl in section.header.tables:
+                    for row in tbl.rows:
+                        for cell in row.cells:
+                            _add_line(cell.text)
+            for p in doc.paragraphs:
+                _add_line(p.text)
+            for table in doc.tables:
+                for row in table.rows:
+                    for cell in row.cells:
+                        _add_line(cell.text)
+            for section in doc.sections:
+                for ftr_para in section.footer.paragraphs:
+                    _add_line(ftr_para.text)
+            return _normalize_extracted_text("\n".join(parts).strip())
+        except Exception:
+            return ooxml_text
 
     if lower.endswith(".txt"):  # Handle plain text files.
-        return raw_bytes.decode("utf-8", errors="ignore").strip()  # Decode UTF-8 ignoring invalid bytes and strip whitespace.
+        return _normalize_extracted_text(raw_bytes.decode("utf-8", errors="ignore").strip())  # Decode UTF-8 ignoring invalid bytes and strip whitespace.
 
     return ""  # Return empty string for unsupported file extensions.
 
@@ -470,28 +625,52 @@ def extract_resume_text(file_or_path: Union[Path, str, Any]) -> str:  # Define t
 
 _ANY_SECTION_HEADER_RE = re.compile(  # Compile regex matching any standalone resume/CV section heading.
     rf"(?im)^\s*{_OPT_LEAD}(?:"  # Case-insensitive multiline start with optional bullet/number lead.
-    r"(?:career\s+)?(?:objective|summary|professional\s+summary|executive\s+summary|profile|about\s+me)"  # Summary/Objective headings.
-    r"|education(?:al)?(?:\s+qualifications?)?|academic\s+(?:background|qualifications?|profile)|academics|qualifications?"  # Education headings.
-    r"|(?:work|professional|relevant|teaching|research|industry|internship)\s+experience|experience|work\s+history|career\s+history|employment(?:\s+history)?|internships?"  # Experience headings.
-    r"|(?:academic\s+|key\s+)?projects?"  # Project headings.
-    r"|certifications?|licenses?|achievements?|awards?|publications?|references?|languages?"  # Other common resume headings.
-    r"|(?:technical\s+skills|core\s+competencies|areas\s+of\s+expertise|key\s+skills|core\s+skills|skills(?:\s*&\s*tools)?|technologies|tech\s+stack|technical\s+proficiencies|soft\s+skills)"  # Skills headings.
+    r"(?:career\s+)?(?:objective|summary|professional\s+summary|executive\s+summary|profile(?:\s+summary)?|about\s+me|career\s+summary|career\s+highlights)"  # Summary/Objective headings.
+    r"|education(?:al)?(?:\s+(?:qualifications?|background|details?|training))?|academic\s+(?:background|qualifications?|profile|details?|credentials)|academics|qualifications?"  # Education headings.
+    r"|(?:work|professional|relevant|teaching|research|industry|internship|employment)\s+experience|experience(?:\s+summary)?|work\s+history|career\s+history|employment(?:\s+history)?|internships?"  # Experience headings.
+    r"|(?:academic|key|technical|personal|major|mini|selected|recent|capstone|side)\s+projects?|projects?"  # Project headings.
+    r"|certifications?(?:\s*(?:&|and)\s*(?:courses?|licenses?|training|awards?))?|licenses?(?:\s*(?:&|and)\s*certifications?)?"  # Certification headings.
+    r"|courses?(?:\s*(?:&|and)\s*certifications?)?|(?:relevant\s+)?coursework|training(?:\s*(?:&|and)\s*workshops?)?|workshops?(?:\s*(?:&|and)\s*seminars?)?|seminars?"  # Coursework & training headings.
+    r"|achievements?(?:\s*(?:&|and)\s*(?:awards?|honors?|activities))?|awards?(?:\s*(?:&|and)\s*(?:honors?|achievements?|recognition))?|honors?(?:\s*(?:&|and)\s*awards?)?"  # Achievements/awards headings.
+    r"|extracurricular(?:\s+activities)?|co[\s\-]?curricular(?:\s+activities)?|activities|volunteer(?:ing|\s+experience)?|positions?\s+of\s+responsibility"  # Activities/volunteering headings.
+    r"|hobbies(?:\s*(?:&|and)\s*interests)?|interests|strengths|personal\s+(?:details?|information|profile)|declaration|contact(?:\s+(?:details?|information))?|social\s+links"  # Misc personal/footer headings.
+    r"|publications?|patents?|presentations?|references?|languages?(?:\s+known)?|spoken\s+languages?"  # Academic/reference/language headings.
+    r"|(?:technical\s+skills|technical\s+expertise|technical\s+proficiencies|core\s+competencies|areas\s+of\s+expertise|key\s+(?:skills|expertise|competencies)|core\s+skills(?:\s*(?:&|and)\s*tools)?|skills\s+summary|software\s+skills|computer\s+skills|skills(?:\s*(?:&|and)\s*(?:tools|technologies))?|tools\s*(?:&|and)\s*(?:technologies|platforms)|core\s+tools|technologies|tech\s+stack|soft\s+skills)"  # Skills headings.
     r")\b[:\-]?\s*$"  # Require end-of-line after optional colon or dash.
 )
-_SKILLS_HEADER_RE = re.compile(  # Compile regex detecting the start of a Skills / Tech Stack section.
+_INLINE_NON_SKILLS_HEADER_RE = re.compile(  # Detect non-skills headings even when followed by inline values (e.g. 'Languages Known: English, Hindi').
+    rf"(?im)^\s*{_OPT_LEAD}(?:"
+    r"languages?\s+known|spoken\s+languages?|soft\s+skills|hobbies|interests|strengths|"
+    r"personal\s+(?:details?|information)|declaration|contact(?:\s+(?:details?|information))?|"
+    r"relevant\s+coursework|coursework|certifications?|achievements?|awards?|extracurricular|"
+    r"volunteering|education|experience|projects?|summary|objective|references?"
+    r")\s*:\s*",
+)
+_SKILLS_HEADER_RE = re.compile(  # Compile regex detecting the start of a Skills / Tech Stack section without matching prose sentences.
     rf"(?im)^\s*{_OPT_LEAD}(?:"
     r"technical\s+skills|technical\s+expertise|technical\s+proficiencies|core\s+competencies|"
-    r"areas\s+of\s+expertise|key\s+(?:skills|expertise|competencies)|core\s+skills(?:\s*&\s*tools)?|"
+    r"areas\s+of\s+expertise|key\s+(?:skills|expertise|competencies)|core\s+skills(?:\s*(?:&|and)\s*tools)?|"
     r"skills\s+summary|software\s+skills|computer\s+skills|skills(?:\s*(?:&|and)\s*(?:tools|technologies))?|"
     r"tools\s*(?:&|and)\s*(?:technologies|platforms)|core\s+tools|technologies|tech\s+stack|proficiencies"
-    r")\b[:\-]?",
+    r")\s*(?::\s*.*|[-–—]?\s*)$",
 )
 _CATEGORY_LABEL_RE = re.compile(  # Compile regex stripping subcategory prefixes inside Skills lines.
-    r"^(?:languages?|programming(?:\s+languages?)?|frameworks?(?:\s*&\s*apis?)?|libraries|tools?(?:\s*&\s*platforms?)?|"
-    r"technologies|tech\s+stack|cloud(?:\s*(?:&|and)\s*devops)?|devops|databases?|data(?:\s*(?:&|and)\s*messaging)?|"
-    r"testing|architecture(?:\s*(?:&|and)\s*testing)?|platforms?|monitoring|observability|analytics|other|skills?)\s*:\s*",
+    r"^(?:programming(?:\s+languages?)?|languages?|web\s+(?:development|technologies|tech)|"
+    r"front[\s\-]?end(?:\s+technologies)?|back[\s\-]?end(?:\s+technologies)?|full[\s\-]?stack|"
+    r"mobile(?:\s+(?:development|app\s+development|technologies))?|frameworks?(?:\s*(?:&|and)\s*(?:apis?|libraries|tools))?|"
+    r"libraries(?:\s*(?:&|and)\s*frameworks?)?|tools?(?:\s*(?:&|and)\s*(?:platforms?|technologies))?|"
+    r"technologies|tech\s+stack|cloud(?:\s*(?:&|and)\s*devops|\s+platforms?)?|devops(?:\s*(?:&|and)\s*cloud)?|"
+    r"version\s+control|databases?(?:\s*(?:&|and)\s*(?:storage|caches?))?|data(?:\s*(?:&|and)\s*(?:messaging|analytics|engineering|visualization))?|"
+    r"data\s+science(?:\s*(?:&|and)\s*(?:ml|analytics))?|ai\s*/?\s*ml|machine\s+learning|deep\s+learning|nlp|"
+    r"big\s+data|bi\s*(?:&|and)\s*analytics|analytics|visualization|operating\s+systems?|"
+    r"testing(?:\s*(?:&|and)\s*qa)?|qa(?:\s*(?:&|and)\s*testing)?|automation|"
+    r"architecture(?:\s*(?:&|and)\s*testing)?|core\s+(?:concepts?|skills?|subjects?|cs)|cs\s+fundamentals|"
+    r"platforms?|monitoring|observability|security|networking|embedded|scripting|ides?|"
+    r"build\s+tools?|ci\s*/\s*cd|design(?:\s+tools?)?|ui\s*/\s*ux|methodologies|project\s+management|"
+    r"coursework|concepts?|other(?:\s+skills|\s+tools)?|skills?|soft\s+skills?)\s*:\s*",
     re.IGNORECASE,
 )
+_SOFT_SKILLS_LINE_RE = re.compile(r"^\s*(?:soft|interpersonal|behavioral|people)\s+skills?\s*:", re.IGNORECASE)
 _SOFT_PHRASE_FILTER_RE = re.compile(
     r"\b(?:team\s+player|self[\s\-]?directed|results[\s\-]?oriented|fast\s+learner|quick\s+learner|"
     r"hard[\s\-]?working|detail[\s\-]?oriented|active\s+listening|strong\s+communication|"
@@ -499,11 +678,53 @@ _SOFT_PHRASE_FILTER_RE = re.compile(
     r"time\s+management|critical\s+thinking|adaptability|collaboration|leadership|teamwork)\b",
     re.IGNORECASE,
 )
+_SPOKEN_LANGUAGES = {
+    "english", "hindi", "telugu", "tamil", "malayalam", "kannada", "marathi", "bengali",
+    "gujarati", "punjabi", "urdu", "odia", "assamese", "french", "german", "spanish",
+    "italian", "portuguese", "mandarin", "chinese", "japanese", "korean", "arabic", "russian",
+}
+_PROSE_BULLET_START_RE = re.compile(
+    r"^(?:proficient|experienced|familiar|skilled|strong|good|basic|advanced|working|hands[\s\-]?on|"
+    r"knowledge|understanding|ability|expertise|exposure|experience|built|developed|implemented|"
+    r"created|designed|managed|maintained|worked|used|using|led|coordinated|organized|participated|"
+    r"achieved|awarded|certified|completed|responsible|assisted|supported|improved|reduced|optimized)\b",
+    re.IGNORECASE,
+)
 _NON_TECH_TOKEN_STOP = {  # Stopword set filtering descriptive filler tokens found inside Skills lists.
     "and", "or", "with", "etc", "more", "proficient", "familiar", "basic", "advanced",  # Conjunctions and proficiency adjectives.
     "intermediate", "expert", "beginner", "tools", "skills", "technologies", "soft skills",  # Level words and generic category names.
-    "languages", "frameworks", "databases", "platforms", "experience", "years", "none",  # Additional generic non-skill nouns.
+    "languages", "frameworks", "libraries", "databases", "platforms", "experience", "years", "none",  # Additional generic non-skill nouns.
+    "concepts", "fundamentals", "methodologies", "debugging", "coding", "programming", "development",
+    "testing", "analysis", "design", "architecture", "workflows", "solutions", "applications",
+    "projects", "systems", "services", "data", "code", "web", "mobile", "cloud", "good", "strong",
+    "hands", "knowledge", "understanding", "working", "using", "also", "plus", "other", "various",
+    "multiple", "including", "like", "such", "basics", "overview", "exposure", "level", "well",
+    "code reviews", "problem solving", "soft", "hard", "core", "stack", "tech", "software", "hardware",
 }
+_INLINE_ALIAS_TOKEN_MAP = {
+    "js": "JavaScript",
+    "ts": "TypeScript",
+    "tailwind": "Tailwind CSS",
+    "html5": "HTML",
+    "css3": "CSS",
+    "nextjs": "Next.js",
+    "nodejs": "Node.js",
+    "reactjs": "React",
+    "vuejs": "Vue",
+    "angularjs": "Angular",
+    "postgres": "PostgreSQL",
+    "k8s": "Kubernetes",
+    "sklearn": "Scikit-learn",
+    "rest api": "REST API",
+    "rest apis": "REST API",
+    "restful api": "REST API",
+    "restful apis": "REST API",
+}
+
+
+def _strip_leading_bullet(line: str) -> str:
+    """Remove leading bullet glyphs or list numbers from a single line."""
+    return re.sub(rf"^\s*(?:{_BULLET_PREFIX}\s*|\d{{1,2}}[.)]\s*)+", "", line).strip()
 
 
 def _extract_section_listed_skills(scrubbed_text: str, already_seen_lower: Set[str]) -> List[str]:  # Define extractor for extra tools listed in a Skills section.
@@ -516,56 +737,83 @@ def _extract_section_listed_skills(scrubbed_text: str, already_seen_lower: Set[s
     seen = set(already_seen_lower)  # Clone seen lowercase skill set to avoid duplicates.
 
     for raw_line in lines:  # Scan each line sequentially.
-        line = raw_line.strip()  # Trim surrounding whitespace.
+        line = _strip_leading_bullet(raw_line.strip())  # Trim whitespace and leading bullet symbols first.
         if not line:  # Skip blank lines.
             continue  # Proceed to next line.
 
-        if _SKILLS_HEADER_RE.match(line):  # Enter skills block upon hitting a Skills header.
+        if _SKILLS_HEADER_RE.match(raw_line.strip()):  # Enter skills block upon hitting a Skills header.
             in_skills_block = True  # Activate skills block state.
+            if _SOFT_SKILLS_LINE_RE.match(line):  # Do not emit soft skills into technical skills.
+                continue
             # Handle inline "Technical Skills: Python, FastAPI, Kong"
             after_colon = line.split(":", 1)[1].strip() if ":" in line else ""  # Extract inline skills following header colon.
             if not after_colon:  # Move to next line if heading has no inline items.
                 continue  # Continue scanning inside the skills block.
             line = after_colon  # Process inline skill items on this line.
-        elif in_skills_block and _ANY_SECTION_HEADER_RE.match(line):  # Exit skills block when another section starts.
-            in_skills_block = False  # Deactivate skills block state.
+        elif in_skills_block and (_ANY_SECTION_HEADER_RE.match(raw_line.strip()) or _INLINE_NON_SKILLS_HEADER_RE.match(raw_line.strip())):
+            in_skills_block = False  # Deactivate skills block state when another section starts.
             continue  # Skip the next section's header line.
 
         if not in_skills_block:  # Ignore lines outside any Skills section.
             continue  # Proceed to next line.
 
-        # Strip subcategory labels like "Cloud & DevOps: ..."
-        line = _CATEGORY_LABEL_RE.sub("", line).strip()  # Remove leading category prefix before colon.
-        if not line:  # Skip lines that contained only a category label.
-            continue  # Proceed to next line.
+        # Skip inline "Soft Skills: Communication, Leadership" inside a Skills block.
+        if _SOFT_SKILLS_LINE_RE.match(line):
+            continue
 
-        # Split by common delimiters while avoiding breaking parenthetical expressions unless top-level
-        cleaned_line = re.sub(r"[()]", ",", line)  # Replace parentheses with commas so inner tools split cleanly.
-        for chunk in re.split(r"[,;|•▪▸►/]+", cleaned_line):  # Split line on common list delimiters.
-            tok = chunk.strip(" .:-*\t")  # Trim punctuation and whitespace around candidate token.
+        # Strip subcategory labels like "Cloud & DevOps: ..." (even after bullets).
+        line = _CATEGORY_LABEL_RE.sub("", line).strip()
+        if not line:
+            continue
+
+        # Skip generic prose sentences ("Proficient in Agile/Scrum methodologies...").
+        if _PROSE_BULLET_START_RE.match(line) and ":" not in line:
+            continue
+
+        # If an uncatalogued short label precedes a colon (e.g. "API Gateway: Kong, Envoy"), keep only the right side.
+        if ":" in line:
+            left_part, right_part = line.split(":", 1)
+            if len(left_part.split()) <= 3 and right_part.strip():
+                line = right_part.strip()
+
+        # Protect known ampersand skills before splitting on '&' or ' and '.
+        line_split_safe = re.sub(r"\bweights\s*&\s*biases\b", "Weights_AND_Biases", line, flags=re.IGNORECASE)
+        cleaned_line = re.sub(r"[()]", ",", line_split_safe)
+        chunks = re.split(r"[,;|•▪▸►/&]+|\s+\band\b\s+", cleaned_line)
+        for chunk in chunks:
+            tok = chunk.replace("Weights_AND_Biases", "Weights & Biases").strip(" .:-*\t")
             if not tok or len(tok) < 2 or len(tok) > 34:  # Filter empty, single-char, or overly long tokens.
-                continue  # Skip invalid-length token.
-            words = tok.split()  # Split candidate token into words.
-            if len(words) > 3:  # Reject phrase chunks longer than three words.
-                continue  # Skip long phrase.
-            low = tok.lower()  # Lowercase candidate for deduplication and stopword checks.
-            if low in seen or low in _NON_TECH_TOKEN_STOP or low in _AMBIGUOUS_SHORT_TECH:  # Skip seen, stopword, or ambiguous short tokens.
-                continue  # Move to next chunk.
-            if low in _SOFT_CANONICAL_MAP or _SOFT_PHRASE_FILTER_RE.search(tok):  # Skip known soft skills or soft-skill phrases.
-                continue  # Move to next chunk.
-            if _TECH_COMBINED_RE.fullmatch(tok) or _SOFT_COMBINED_RE.fullmatch(tok):  # Skip tokens already matched by canonical regexes.
-                continue  # Move to next chunk.
-            if any(pat.fullmatch(tok) for pat in _SKILL_ALIASES.values()):  # Skip tokens already matched by alias patterns.
-                continue  # Move to next chunk.
-            if low in {"lambda"} and re.search(r"\baws\b", line, re.IGNORECASE):  # Captured canonically as AWS Lambda.
                 continue
-            # Require at least one letter and avoid pure numbers/dates/sentence-like lowercase multi-word phrases
+            words = tok.split()
+            if len(words) > 3:  # Reject phrase chunks longer than three words.
+                continue
+            low = tok.lower()
+            # Map common shorthand tokens inside Skills lists (e.g. JS, TS, Tailwind) to canonical labels.
+            if low in _INLINE_ALIAS_TOKEN_MAP:
+                canon = _INLINE_ALIAS_TOKEN_MAP[low]
+                canon_low = canon.lower()
+                if canon_low not in seen:
+                    extra.append(canon)
+                    seen.add(canon_low)
+                continue
+            if low in seen or low in _NON_TECH_TOKEN_STOP or low in _AMBIGUOUS_SHORT_TECH or low in _SPOKEN_LANGUAGES:
+                continue
+            if low in _SOFT_CANONICAL_MAP or _SOFT_PHRASE_FILTER_RE.search(tok):
+                continue
+            if _TECH_COMBINED_RE.fullmatch(tok) or _SOFT_COMBINED_RE.fullmatch(tok):
+                continue
+            if any(pat.fullmatch(tok) for pat in _SKILL_ALIASES.values()):
+                continue
+            if low in {"lambda"} and re.search(r"\baws\b", line, re.IGNORECASE):
+                continue
+            if ":" in tok:  # Reject leftover colon-glued label fragments.
+                continue
             if not any(ch.isalpha() for ch in tok):  # Reject numeric-only or symbol-only tokens.
-                continue  # Move to next chunk.
+                continue
             if len(words) >= 2 and tok == low and not any(ch in tok for ch in ".+#-/"):  # Reject lowercase multi-word prose fragments.
-                continue  # Move to next chunk.
-            extra.append(tok)  # Accept token as an extra technical skill.
-            seen.add(low)  # Mark token lowercase form as seen.
+                continue
+            extra.append(tok)
+            seen.add(low)
 
     return extra  # Return list of additional skills discovered in Skills sections.
 
@@ -606,6 +854,7 @@ def extract_canonical_tech_skills(text: str) -> List[str]:  # Extract canonical 
         ("Go", _CONTEXT_GO_RE),
         ("Swift", _CONTEXT_SWIFT_RE),
         ("Spring", _CONTEXT_SPRING_RE),
+        ("Spark", _SKILL_ALIASES["Spark"]),
         ("Ray", _CONTEXT_RAY_RE),
         ("LIN", _CONTEXT_LIN_RE),
         ("LESS", _CONTEXT_LESS_RE),

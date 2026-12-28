@@ -256,7 +256,7 @@
 
   const UPLOAD_CAT_META = {
     pdf: {
-      accept: ".pdf",
+      accept: ".pdf,application/pdf",
       exts: ["pdf"],
       title: "Drop your PDF resume here",
       sub: "Accepts Adobe PDF (.pdf) · up to 5 MB",
@@ -264,7 +264,7 @@
       badge: "PDF"
     },
     word: {
-      accept: ".docx",
+      accept: ".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document",
       exts: ["docx"],
       title: "Drop your Word resume here",
       sub: "Accepts Microsoft Word (.docx) · up to 5 MB",
@@ -272,7 +272,7 @@
       badge: "DOCX"
     },
     text: {
-      accept: ".txt",
+      accept: ".txt,text/plain",
       exts: ["txt"],
       title: "Drop a .txt resume file here",
       sub: "Accepts plain text (.txt) or paste below",
@@ -296,11 +296,11 @@
     const fileInput = document.getElementById("resume-file-input");
     if (fileInput) {
       fileInput.setAttribute("accept", meta.accept);
+      fileInput.value = "";
       if (state.selectedFile) {
         const curExt = (state.selectedFile.name.split(".").pop() || "").toLowerCase();
         if (!meta.exts.includes(curExt)) {
           state.selectedFile = null;
-          fileInput.value = "";
           const chip = document.getElementById("selected-file-chip");
           if (chip) chip.hidden = true;
         }
@@ -398,7 +398,13 @@
     const ext = (file.name.split(".").pop() || "").toLowerCase();
     const meta = UPLOAD_CAT_META[state.uploadCategory] || UPLOAD_CAT_META.pdf;
     if (!meta.exts.includes(ext)) {
-      showToast(`Please choose a ${meta.badge} (${meta.accept}) file for this category.`);
+      if (state.uploadCategory === "word" && ext === "doc") {
+        showToast("Legacy .doc files are not supported — please save your resume as .docx or .pdf.");
+      } else {
+        showToast(`Please choose a ${meta.badge} (${meta.exts.map((e) => "." + e).join(", ")}) file for this category.`);
+      }
+      const fileInput = document.getElementById("resume-file-input");
+      if (fileInput) fileInput.value = "";
       return;
     }
     state.selectedFile = file;

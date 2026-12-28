@@ -820,6 +820,132 @@ def test_senior_qa_full_skill_extraction_and_false_positive_guards():
         assert must_soft.lower() in edge_soft_low, f"Missing soft skill: {must_soft}"
 
 
+def test_docx_template_extraction_and_error_handling():
+    """Verify DOCX extraction handles SDTs, header tables, 2-column/nested tables, text boxes, and invalid files."""
+    import io
+    import docx
+    import pytest
+    from docx.oxml import parse_xml
+    from docx.oxml.ns import nsdecls
+    from src.parsing.resume_parser import extract_skills, extract_text_from_bytes, validate_resume_document
+
+    # 1. Word Resume template with SDT content control + header table + nested table + 2-column layout table
+    doc = docx.Document()
+    ht = doc.sections[0].header.add_table(rows=1, cols=2, width=docx.shared.Inches(6))
+    ht.cell(0, 0).text = "PRIYA NAIR"
+    ht.cell(0, 1).text = "priya.nair@example.com | +91 9876543210"
+
+    sdt_xml = (
+        f'<w:sdt {nsdecls("w")}><w:sdtContent>'
+        "<w:p><w:r><w:t>TECHNICAL SKILLS</w:t></w:r></w:p>"
+        "<w:p><w:r><w:t>Python, JS, TS, React, Tailwind, Docker, AWS</w:t></w:r></w:p>"
+        "</w:sdtContent></w:sdt>"
+    )
+    doc.element.body.append(parse_xml(sdt_xml))
+
+    outer = doc.add_table(rows=1, cols=2)
+    outer.cell(0, 0).text = "SUMMARY\nFull-stack engineer with 3 years experience."
+    inner = outer.cell(0, 1).add_table(rows=1, cols=1)
+    inner.cell(0, 0).text = "EXPERIENCE\nSoftware Engineer at Acme\nJan 2022 - Present\nBuilt APIs with Kubernetes."
+    doc.add_paragraph("EDUCATION\nB.Tech in Computer Science (2018 - 2022)")
+
+    ac_xml = (
+        f'<w:p {nsdecls("w")} xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" '
+        'xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape" '
+        'xmlns:v="urn:schemas-microsoft-com:vml"><w:r><mc:AlternateContent>'
+        '<mc:Choice Requires="wps"><w:txbxContent><w:p><w:r><w:t>FastAPI, PyTorch</w:t></w:r></w:p></w:txbxContent></mc:Choice>'
+        '<mc:Fallback><w:txbxContent><w:p><w:r><w:t>FastAPI, PyTorch</w:t></w:r></w:p></w:txbxContent></mc:Fallback>'
+        "</mc:AlternateContent></w:r></w:p>"
+    )
+    doc.element.body.append(parse_xml(ac_xml))
+
+    buf = io.BytesIO()
+    doc.save(buf)
+    raw_docx = buf.getvalue()
+
+    text = extract_text_from_bytes("priya_resume.docx", raw_docx)
+    assert "PRIYA NAIR" in text
+    assert "priya.nair@example.com" in text
+    assert "TECHNICAL SKILLS" in text
+    assert "Kubernetes" in text
+    assert text.count("FastAPI, PyTorch") == 1  # No mc:Choice/mc:Fallback duplication
+
+    tech, _ = extract_skills(text)
+    for expected in ["Python", "JavaScript", "TypeScript", "React", "Tailwind CSS", "Docker", "AWS", "Kubernetes", "FastAPI", "PyTorch"]:
+        assert expected in tech, f"Missing expected DOCX skill: {expected}"
+    assert "Built APIs with Kubernetes." not in tech
+    assert validate_resume_document(text, "priya_resume.docx")["is_resume"] is True
+
+    # 2. Invalid/corrupted DOCX and legacy binary .doc raise ValueError and return HTTP 400
+    with pytest.raises(ValueError, match="corrupted|not a valid"):
+        extract_text_from_bytes("broken.docx", b"not a zip file")
+    with pytest.raises(ValueError, match="Legacy binary \\.doc"):
+        extract_text_from_bytes("old_resume.doc", b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1payload")
+
+    with TestClient(app) as client:
+        ok_resp = client.post(
+            "/api/v1/upload",
+            files={"file": ("priya_resume.docx", raw_docx, "application/vnd.openxmlformats-officedocument.wordprocessingml.document")},
+            data={"top_n": "3"},
+        )
+        assert ok_resp.status_code == 200
+        ok_skills = ok_resp.json()["profile"]["technical_skills"]
+        assert "JavaScript" in ok_skills and "TypeScript" in ok_skills and "Kubernetes" in ok_skills
+
+        bad_resp = client.post(
+            "/api/v1/upload",
+            files={"file": ("broken.docx", b"not a zip file", "application/vnd.openxmlformats-officedocument.wordprocessingml.document")},
+        )
+        assert bad_resp.status_code == 400
+        assert "not a valid" in bad_resp.json()["detail"].lower()
+
+        doc_resp = client.post(
+            "/api/v1/upload",
+            files={"file": ("old.doc", b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1payload", "application/msword")},
+        )
+        assert doc_resp.status_code == 400
+        assert ".docx" in doc_resp.json()["detail"].lower()
+
+
+def test_skills_section_boundaries_and_noise_filtering():
+    """Verify Skills section stops at common headings, strips bulleted labels, and skips spoken languages/prose."""
+    from src.parsing.resume_parser import extract_skills
+
+    noisy_resume = (
+        "RAHUL VERMA | rahul@gmail.com | +91 9876543210\n"
+        "OBJECTIVE\n"
+        "CS student eager to spark innovation and spark growth.\n"
+        "TECHNICAL SKILLS\n"
+        "• Programming Languages: Python, C and C++, Java, R\n"
+        "• Web Technologies: HTML5, CSS3, JS, TS, React.js, Node.js, Tailwind\n"
+        "• AI / ML: Machine Learning, Deep Learning, NLP, PyTorch, Scikit-learn\n"
+        "• Core Concepts: OOP, DSA, Microservices\n"
+        "• Proficient in Agile/Scrum methodologies, debugging, and code reviews\n"
+        "• Soft Skills: Communication, Teamwork, Time Management, Leadership\n"
+        "Languages Known: English, Hindi, Telugu\n"
+        "RELEVANT COURSEWORK\n"
+        "DBMS, Operating Systems\n"
+        "EXTRACURRICULAR\n"
+        "Coding Club Coordinator, Hackathon Winner\n"
+    )
+    tech, soft = extract_skills(noisy_resume)
+    tech_low = {s.lower() for s in tech}
+    for expected in [
+        "Python", "C", "C++", "Java", "R", "HTML", "CSS", "JavaScript", "TypeScript",
+        "React", "Node.js", "Tailwind CSS", "Machine Learning", "Deep Learning", "NLP",
+        "PyTorch", "Scikit-learn", "OOP", "DSA", "Microservices",
+    ]:
+        assert expected.lower() in tech_low, f"Missing skill: {expected}"
+    for forbidden in [
+        "spark", "c and c++", "web technologies: html5", "soft skills: communication",
+        "english", "hindi", "telugu", "relevant coursework", "extracurricular",
+        "coding club coordinator", "hackathon winner", "debugging", "code reviews",
+    ]:
+        assert forbidden not in tech_low, f"Unexpected junk skill: {forbidden}"
+    for expected_soft in ["Communication", "Teamwork", "Time Management", "Leadership"]:
+        assert expected_soft in soft
+
+
 
 
 
